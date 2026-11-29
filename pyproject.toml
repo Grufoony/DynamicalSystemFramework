@@ -107,25 +107,36 @@ build-verbosity = 1
 # Avoid unnecessary architectures
 archs = ["auto64"]
 
+# Test every repaired wheel before upload: the binding tests need no network and
+# exercise TBB (TrajectoryCollection.filter, dynamics evolve)
+test-requires = ["pytest", "pandas", "polars"]
+test-command = 'pytest {project}/test/bindings -o "python_files=Test_*.py"'
+
 # =========================================================
 # Linux
 # =========================================================
 
 [tool.cibuildwheel.linux]
 
-before-all = """
-dnf install -y gcc-toolset-13-gcc-c++ gcc-toolset-13-binutils git curl tar zip unzip &&
-git clone --depth 1 https://github.com/microsoft/vcpkg /opt/vcpkg &&
-/opt/vcpkg/bootstrap-vcpkg.sh &&
-/opt/vcpkg/vcpkg install tbb
-"""
+# The tbb-devel package of the manylinux image is too old, so oneTBB is built from
+# the release tarball (checksum-verified) and installed in /usr/local
+before-all = [
+    "dnf install -y gcc-toolset-13-gcc-c++ gcc-toolset-13-binutils git curl tar",
+    "curl -fsSL -o /tmp/onetbb.tar.gz https://github.com/uxlfoundation/oneTBB/archive/refs/tags/v2023.2.0.tar.gz",
+    "echo '80cb62e62defeee67ea1885a6f72d97ac81404f8fde9cded62fb51524808a30c  /tmp/onetbb.tar.gz' | sha256sum -c -",
+    "tar xzf /tmp/onetbb.tar.gz -C /tmp",
+    "cmake -S /tmp/oneTBB-2023.2.0 -B /tmp/onetbb-build -DCMAKE_BUILD_TYPE=Release -DTBB_TEST=OFF -DTBB_STRICT=OFF -DTBB_DISABLE_HWLOC_AUTOMATIC_SEARCH=ON",
+    "cmake --build /tmp/onetbb-build --parallel $(nproc)",
+    "cmake --install /tmp/onetbb-build",
+]
+
+repair-wheel-command = "LD_LIBRARY_PATH=/usr/local/lib64:/usr/local/lib auditwheel repair -w {dest_dir} {wheel}"
 
 [tool.cibuildwheel.linux.environment]
 CC = "/opt/rh/gcc-toolset-13/root/usr/bin/gcc"
 CXX = "/opt/rh/gcc-toolset-13/root/usr/bin/g++"
 
 CMAKE_ARGS = """
--DCMAKE_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake
 -DDSF_COMPATIBILITY_BUILD=ON
 -DBUILD_PYTHON_BINDINGS=ON
 """
@@ -148,11 +159,19 @@ CMAKE_ARGS = "-DDSF_COMPATIBILITY_BUILD=ON -DCMAKE_PREFIX_PATH=/opt/homebrew;/us
 
 [tool.cibuildwheel.windows]
 
-before-all = """
-vcpkg install tbb:x64-windows
-"""
+# [core] skips the hwloc feature (tbbbind), which TBB only dlopens
+before-all = [
+    "git -C C:/vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+    "git -C C:/vcpkg checkout --force FETCH_HEAD",
+    'C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics',
+    'C:\vcpkg\vcpkg.exe install tbb[core]:x64-windows',
+]
 
-repair-wheel-command = ""
+before-build = "pip install delvewheel"
+
+# dsf_cpp is a top-level module, so delvewheel vendors the name-mangled tbb12-<hash>.dll
+# next to it in site-packages
+repair-wheel-command = "delvewheel repair --add-path C:/vcpkg/installed/x64-windows/bin -w {dest_dir} {wheel}"
 
 [tool.cibuildwheel.windows.environment]
-CMAKE_ARGS = "-DDSF_COMPATIBILITY_BUILD=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows"
+CMAKE_ARGS = "-DDSF_COMPATIBILITY_BUILD=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_APPLOCAL_DEPS=OFF"
