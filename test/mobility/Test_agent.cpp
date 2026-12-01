@@ -98,6 +98,11 @@ TEST_CASE("Agent methods") {
     agent.setFreeTime(1234);
     CHECK_EQ(agent.freeTime(), 1234);
   }
+  SUBCASE("setStreetEntryTime and streetEntryTime") {
+    CHECK_EQ(agent.streetEntryTime(), 0);
+    agent.setStreetEntryTime(42);
+    CHECK_EQ(agent.streetEntryTime(), 42);
+  }
   SUBCASE("incrementDistance and distance") {
     double d0 = agent.distance();
     agent.incrementDistance(5.5);
@@ -244,5 +249,20 @@ TEST_CASE("Agent formatting") {
     // Agents with a destination arrive there, not by time or distance
     Agent agentWithDestination{2, 10, dsf::Id{1}};
     CHECK_FALSE(agentWithDestination.hasArrived(1000));
+
+    // Without limits, a random agent never arrives by time or distance
+    Agent unlimited{3, 10};
+    CHECK_THROWS_AS(unlimited.maxDistance(), std::logic_error);
+    CHECK_THROWS_AS(unlimited.maxTime(), std::logic_error);
+    unlimited.incrementDistance(1e9);
+    CHECK_FALSE(unlimited.hasArrived(1000000));
+
+    // With both limits, the time decides
+    Agent both{4, 10};
+    both.setMaxDistance(100.);
+    both.setMaxTime(50);
+    both.incrementDistance(200.);
+    CHECK_FALSE(both.hasArrived(20));
+    CHECK(both.hasArrived(60));
   }
 }

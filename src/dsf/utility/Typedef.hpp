@@ -4,7 +4,9 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -12,6 +14,11 @@ namespace dsf {
 
   using Id = uint64_t;
   using Delay = uint16_t;
+
+  /// @brief Unset id, for an id stored without std::optional
+  inline constexpr Id NULL_ID{std::numeric_limits<Id>::max()};
+  /// @brief Unset time, for a time stored without std::optional
+  inline constexpr std::time_t NULL_TIME{std::numeric_limits<std::time_t>::max()};
 
   enum class SpeedFunction : uint8_t { CUSTOM = 0, LINEAR = 1, CONSTANT = 2 };
   enum Direction : uint8_t {

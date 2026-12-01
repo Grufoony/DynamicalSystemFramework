@@ -137,7 +137,7 @@ namespace dsf::mobility {
   void Street::addAgent(std::unique_ptr<Agent> pAgent, std::time_t const currentTime) {
     assert(!isFull());
     spdlog::trace("Adding {} on {}", *pAgent, *this);
-    m_agentsInsertionTimes[pAgent->id()] = currentTime;
+    pAgent->setStreetEntryTime(currentTime);
     m_movingAgents.push(std::move(pAgent));
     if (m_counter.has_value() && m_counterPosition == CounterPosition::ENTRY) {
       ++(*m_counter);
@@ -179,15 +179,10 @@ namespace dsf::mobility {
   }
   void Street::m_recordExit(Agent const& agent, std::time_t const currentTime) {
     // Keep track of average speed
-    auto const itInsertion{m_agentsInsertionTimes.find(agent.id())};
-    auto const insertionTime{
-        itInsertion == m_agentsInsertionTimes.cend() ? currentTime : itInsertion->second};
+    auto const insertionTime{agent.streetEntryTime()};
     // An agent leaving in the same time-step it entered would divide by zero.
     if (currentTime > insertionTime) {
       m_avgSpeeds.push_back(m_length / (currentTime - insertionTime));
-    }
-    if (itInsertion != m_agentsInsertionTimes.cend()) {
-      m_agentsInsertionTimes.erase(itInsertion);
     }
     if (m_agentData.has_value()) {
       m_agentData->operator[](m_id).push_back(AgentStreetRecord{
