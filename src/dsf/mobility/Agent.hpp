@@ -29,14 +29,17 @@ namespace dsf::mobility {
   private:
     Id m_id;
     std::time_t m_spawnTime, m_freeTime;
+    std::optional<std::time_t> m_streetEntryTime;
     std::optional<Id> m_streetId;
     std::optional<Id> m_srcNodeId;
     std::optional<Id> m_srcStreetId;  // The first street of the agent's trip
     std::optional<Id> m_nextStreetId;
     double m_speed;
-    double m_distance;                     // Travelled distance
-    std::optional<double> m_maxDistance;   // Maximum distance for stochastic agents
-    std::optional<std::time_t> m_maxTime;  // Maximum time for stochastic agents
+    double m_distance;  // Travelled distance
+    double m_maxDistance{
+        std::numeric_limits<double>::max()};  // Maximum distance for stochastic agents
+    std::time_t m_maxTime{
+        std::numeric_limits<std::time_t>::max()};  // Maximum time for stochastic agents
     // The route, reversed: the destination street first, then the planned streets still to
     // take after the current one, the next one last, so that advancing is a pop_back.
     std::vector<Id> m_route;
@@ -82,8 +85,13 @@ namespace dsf::mobility {
     /// @brief Set the agent's free time
     /// @param freeTime The agent's free time
     void setFreeTime(std::time_t const& freeTime);
+    /// @brief Set the time-step at which the agent entered its current street
+    /// @param streetEntryTime The time-step at which the agent entered its current street
+    inline void setStreetEntryTime(std::time_t const streetEntryTime) noexcept {
+      m_streetEntryTime = streetEntryTime;
+    }
     /// @brief Increment the agent's distance by a given value
-    /// @param distance The value to increment the agent's distance byù
+    /// @param distance The value to increment the agent's distance by
     /// @throw std::invalid_argument, if distance is negative
     void incrementDistance(double distance);
     /// @brief Set the agent's maximum distance
@@ -130,6 +138,12 @@ namespace dsf::mobility {
     /// @brief Get the agent's free time
     /// @return The agent's free time
     inline std::time_t const& freeTime() const noexcept { return m_freeTime; };
+    /// @brief Get the time-step at which the agent entered its current street
+    /// @return The time-step at which the agent entered its current street, std::nullopt if
+    ///   it has not entered one
+    inline std::optional<std::time_t> streetEntryTime() const noexcept {
+      return m_streetEntryTime;
+    };
     /// @brief Get the agent's id
     /// @return The agent's id
     inline Id id() const noexcept { return m_id; };
@@ -142,15 +156,15 @@ namespace dsf::mobility {
     /// @brief Get the agent's maximum distance
     /// @return The agent's maximum distance, or throw std::logic_error if not set
     inline auto maxDistance() const {
-      return m_maxDistance.has_value()
-                 ? m_maxDistance.value()
+      return m_maxDistance != std::numeric_limits<double>::max()
+                 ? m_maxDistance
                  : throw std::logic_error("Agent::maxDistance: maxDistance is not set");
     };
     /// @brief Get the agent's maximum time
     /// @return The agent's maximum time, or throw std::logic_error if not set
     inline auto maxTime() const {
-      return m_maxTime.has_value()
-                 ? m_maxTime.value()
+      return m_maxTime != std::numeric_limits<std::time_t>::max()
+                 ? m_maxTime
                  : throw std::logic_error("Agent::maxTime: maxTime is not set");
     };
     /// @brief Get the id of the street currently occupied by the agent
@@ -195,13 +209,10 @@ namespace dsf::mobility {
       if (!isRandom()) {
         return false;
       }
-      if (currentTime.has_value() && m_maxTime.has_value()) {
-        return (currentTime.value() - m_spawnTime) >= m_maxTime.value();
-      }
-      if (m_maxDistance.has_value()) {
-        return m_distance >= m_maxDistance.value();
-      }
-      return false;
+      // An unset limit is the largest value, so it is never reached
+      return (currentTime.has_value() &&
+              currentTime.value() - m_spawnTime >= m_maxTime) ||
+             m_distance >= m_maxDistance;
     };
   };
 }  // namespace dsf::mobility

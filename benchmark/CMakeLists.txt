@@ -28,6 +28,11 @@ FetchContent_MakeAvailable(benchmark)
 
 # add as executable all cpp files into '.' folder
 file(GLOB SOURCES "*.cpp")
+# Bench_Memory reads the allocated block sizes with malloc_usable_size/malloc_size, which
+# Windows does not have
+if(WIN32)
+    list(FILTER SOURCES EXCLUDE REGEX "Bench_Memory\\.cpp$")
+endif()
 
 # Set the exe folder to be the one of the CMakeLists.txt
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

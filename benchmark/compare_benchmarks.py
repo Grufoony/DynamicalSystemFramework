@@ -10,6 +10,10 @@ more than the tolerance AND a two-sided Mann-Whitney U test finds the difference
 significant (p < alpha). Benchmarks faster than ``--min-time-ns`` are reported but
 never fail the comparison, since they are dominated by noise.
 
+Benchmarks reporting ``*heap_bytes*`` counters (Bench_Memory) are memory benchmarks: their
+counters are compared in a separate table, and their times are not compared. Memory
+changes are only reported, they never fail the comparison.
+
 Exit code: 1 if at least one regression is found (unless ``--no-fail``), else 0.
 """
 
@@ -31,6 +35,12 @@ NOISE = "⚪ within noise"
 IGNORED = "⚪ ignored"
 NEW = "🆕 new"
 REMOVED = "🗑️ removed"
+MORE_MEMORY = "🔴 more memory"
+LESS_MEMORY = "🟢 less memory"
+SAME_MEMORY = "⚪ within tolerance"
+
+# Counters whose name contains this are heap sizes, in bytes
+MEMORY_COUNTER = "heap_bytes"
 
 
 @dataclass
@@ -45,13 +55,18 @@ class Comparison:
     p_value: float | None = None
 
 
-def load_samples(directory: Path, warnings: list[str]) -> dict[str, list[float]]:
-    """Load the per-repetition real times (in ns) of every benchmark in a directory.
+def load_samples(
+    directory: Path, warnings: list[str]
+) -> tuple[dict[str, list[float]], dict[str, list[float]]]:
+    """Load the samples of every benchmark in a directory.
 
+    Returns the per-repetition real times (in ns) of the timing benchmarks, and the
+    values of the memory counters (in bytes), keyed by "<benchmark> <counter>".
     Files that cannot be parsed (e.g. truncated by a crash) are skipped, and a
     message is appended to ``warnings``.
     """
     samples: dict[str, list[float]] = {}
+    memory: dict[str, list[float]] = {}
     for json_file in sorted(directory.glob("*.json")):
         try:
             with json_file.open(encoding="utf-8") as f:
@@ -63,9 +78,16 @@ def load_samples(directory: Path, warnings: list[str]) -> dict[str, list[float]]
             if bench.get("run_type") == "aggregate" or bench.get("error_occurred"):
                 continue
             name = bench.get("run_name", bench["name"])
+            counters = {k: v for k, v in bench.items() if MEMORY_COUNTER in k}
+            # Memory benchmarks run a fixed number of times: drop it from the name
+            short_name = re.sub(r"/(iterations|repeats):\d+", "", name)
+            for counter, value in counters.items():
+                memory.setdefault(f"{short_name} {counter}", []).append(value)
+            if counters:
+                continue
             factor = TIME_UNIT_TO_NS[bench.get("time_unit", "ns")]
             samples.setdefault(name, []).append(bench["real_time"] * factor)
-    return samples
+    return samples, memory
 
 
 def mann_whitney_u(x: list[float], y: list[float]) -> float:
@@ -140,6 +162,60 @@ def compare(
     return results
 
 
+def compare_memory(
+    base: dict[str, list[float]], head: dict[str, list[float]], tolerance: float
+) -> list[Comparison]:
+    """Compare the memory counters found in either the base or the head results."""
+    results = []
+    for name in sorted(base.keys() | head.keys()):
+        if name not in base:
+            results.append(
+                Comparison(name, NEW, head_median=statistics.median(head[name]))
+            )
+            continue
+        if name not in head:
+            results.append(
+                Comparison(name, REMOVED, base_median=statistics.median(base[name]))
+            )
+            continue
+        base_median = statistics.median(base[name])
+        head_median = statistics.median(head[name])
+        delta = head_median / base_median - 1 if base_median > 0 else 0.0
+        if delta > tolerance:
+            status = MORE_MEMORY
+        elif delta < -tolerance:
+            status = LESS_MEMORY
+        else:
+            status = SAME_MEMORY
+        results.append(Comparison(name, status, base_median, head_median, delta))
+    return results
+
+
+def format_bytes(n: float | None) -> str:
+    """Format a size in bytes with a human-readable binary unit."""
+    if n is None:
+        return "–"
+    for unit, factor in (("GiB", 2**30), ("MiB", 2**20), ("KiB", 2**10)):
+        if abs(n) >= factor:
+            return f"{n / factor:.3g} {unit}"
+    return f"{n:.4g} B"
+
+
+def format_memory_table(rows: list[Comparison]) -> list[str]:
+    """Format memory comparisons as a Markdown table."""
+    lines = [
+        "| Benchmark | Base | Head | Δ | Status |",
+        "|:--|--:|--:|--:|:--|",
+    ]
+    for row in rows:
+        delta = f"{row.delta:+.1%}" if row.delta is not None else "–"
+        lines.append(
+            f"| `{row.name}` | {format_bytes(row.base_median)} | "
+            f"{format_bytes(row.head_median)} | {delta} | {row.status} |"
+        )
+    return lines
+
+
 def format_time(ns: float | None) -> str:
     """Format a duration in ns with a human-readable unit."""
     if ns is None:
@@ -167,7 +243,10 @@ def format_table(rows: list[Comparison]) -> list[str]:
 
 
 def build_report(
-    results: list[Comparison], warnings: list[str], args: argparse.Namespace
+    results: list[Comparison],
+    memory_results: list[Comparison],
+    warnings: list[str],
+    args: argparse.Namespace,
 ) -> str:
     """Build the Markdown report of the comparison."""
     counts = {
@@ -219,6 +298,17 @@ def build_report(
     lines.append("")
     lines.append("</details>")
     lines.append("")
+
+    if memory_results:
+        lines.append("### Memory")
+        lines.append("")
+        lines.append(
+            f"Heap bytes counted by Bench_Memory · tolerance "
+            f"±{args.memory_tolerance:.0%} · reported only, never fails"
+        )
+        lines.append("")
+        lines += format_memory_table(memory_results)
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -243,6 +333,12 @@ def main() -> int:
         type=float,
         default=5.0,
         help="Benchmarks with a base median below this are never flagged (default: 5)",
+    )
+    parser.add_argument(
+        "--memory-tolerance",
+        type=float,
+        default=0.01,
+        help="Relative change of a memory counter that is reported (default: 0.01)",
     )
     parser.add_argument(
         "--ignore",
@@ -270,11 +366,11 @@ def main() -> int:
     args = parser.parse_args()
 
     warnings: list[str] = list(args.warning)
-    base = load_samples(args.base, warnings)
-    head = load_samples(args.head, warnings)
+    base, base_memory = load_samples(args.base, warnings)
+    head, head_memory = load_samples(args.head, warnings)
     for warning in warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
-    if not head:
+    if not head and not head_memory:
         print(f"No benchmark results found in {args.head}", file=sys.stderr)
         return 2
 
@@ -286,7 +382,8 @@ def main() -> int:
         args.min_time_ns,
         [re.compile(pattern) for pattern in args.ignore],
     )
-    report = build_report(results, warnings, args)
+    memory_results = compare_memory(base_memory, head_memory, args.memory_tolerance)
+    report = build_report(results, memory_results, warnings, args)
     print(report)
     if args.output:
         args.output.write_text(report, encoding="utf-8")

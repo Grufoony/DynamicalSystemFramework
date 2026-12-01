@@ -4,7 +4,9 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string_view>
 

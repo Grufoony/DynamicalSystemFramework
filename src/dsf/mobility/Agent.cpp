@@ -80,6 +80,7 @@ namespace dsf::mobility {
   void Agent::reset(std::time_t const& spawnTime) {
     m_spawnTime = spawnTime;
     m_freeTime = 0;
+    m_streetEntryTime = std::nullopt;
     m_streetId = std::nullopt;
     m_nextStreetId = m_srcStreetId;
     m_speed = 0.;

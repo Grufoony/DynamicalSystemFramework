@@ -14,6 +14,18 @@ cd benchmark
 
 The loaded-dynamics benchmarks (`Bench_Dynamics`) build each scenario once per process, on the Forlì network in `test/data`. They warm it up and then time one `evolve()` step per iteration. The first run of each scenario therefore takes a few seconds before any timing starts.
 
+## Memory benchmarks
+
+`Bench_Memory` measures heap usage instead of time. It replaces the global `operator new` and `operator delete` with versions that keep count of the bytes allocated. Sizes come from `malloc_usable_size` (`malloc_size` on macOS), so they include the allocator's rounding. Each benchmark reports its results as counters:
+
+- `heap_bytes`: the heap held by the object(s) at the end: the network, the dynamics or the agents.
+- `peak_heap_bytes`: the most heap held at any time while building and running them.
+- `heap_bytes_per_agent` / `heap_bytes_per_street`: the share of one agent or one street. For the loaded scenarios, this is the heap added by the agents, divided by the number of agents.
+
+The loaded scenarios are the same as in `Bench_Dynamics` (`ForliScenarios.hpp`), with 10 000 agents and the same warm-up. The process runs TBB on a single thread, so the counts barely change from run to run: the agents and the network are exactly the same, and the dynamics differ by a few hundred bytes, under 0.01%. Each benchmark therefore runs once. Its timings are just setup times and are not compared.
+
+Memory allocated by TBB's own allocators, such as `tbb::concurrent_vector` and `tbb::concurrent_unordered_map`, does not go through `operator new`, so it is not counted. The executable is not built on Windows.
+
 ## Comparing two builds
 
 `run_ab.sh` runs the benchmarks of two builds alternately on the same machine. `compare_benchmarks.py` then compares the results:
@@ -46,6 +58,8 @@ For each benchmark, the script compares the medians of the per-repetition wall-c
 - 🟢 **improvement**: the same conditions in the other direction.
 - ⚪ **within noise**: everything else.
 - 🆕 **new** / 🗑️ **removed**: the benchmark exists on only one side.
+
+The memory counters of `Bench_Memory` are compared in a separate **Memory** table. A counter that changes by more than `--memory-tolerance` (default 1%) is marked 🔴 or 🟢. Memory changes are reported only: they never fail the comparison.
 
 Benchmarks matching an `--ignore REGEX` are reported but never flagged. The script exits with 1 when there is at least one regression, unless `--no-fail` is passed.
 
