@@ -179,7 +179,7 @@ namespace dsf::mobility {
   }
   void Street::m_recordExit(Agent const& agent, std::time_t const currentTime) {
     // Keep track of average speed
-    auto const insertionTime{agent.streetEntryTime()};
+    auto const insertionTime{agent.streetEntryTime().value_or(currentTime)};
     // An agent leaving in the same time-step it entered would divide by zero.
     if (currentTime > insertionTime) {
       m_avgSpeeds.push_back(m_length / (currentTime - insertionTime));

@@ -99,7 +99,7 @@ TEST_CASE("Agent methods") {
     CHECK_EQ(agent.freeTime(), 1234);
   }
   SUBCASE("setStreetEntryTime and streetEntryTime") {
-    CHECK_EQ(agent.streetEntryTime(), dsf::NULL_TIME);
+    CHECK_FALSE(agent.streetEntryTime().has_value());
     agent.setStreetEntryTime(42);
     CHECK_EQ(agent.streetEntryTime(), 42);
   }
@@ -158,7 +158,7 @@ TEST_CASE("Agent methods") {
     CHECK_EQ(agent.distance(), 0.);
     CHECK_EQ(agent.destination(), 100);  // the destination is kept
     CHECK_FALSE(agent.streetId().has_value());
-    CHECK_EQ(agent.streetEntryTime(), dsf::NULL_TIME);
+    CHECK_FALSE(agent.streetEntryTime().has_value());
   }
   SUBCASE("reset restarts from the first street") {
     agent.setSrcStreetId(3);
@@ -259,12 +259,20 @@ TEST_CASE("Agent formatting") {
     unlimited.incrementDistance(1e9);
     CHECK_FALSE(unlimited.hasArrived(1000000));
 
-    // With both limits, the time decides
-    Agent both{4, 10};
+    // A distance limit also applies when the current time is given
+    Agent byDistance{4, 10};
+    byDistance.setMaxDistance(100.);
+    CHECK_FALSE(byDistance.hasArrived(1000000));
+    byDistance.incrementDistance(100.);
+    CHECK(byDistance.hasArrived(20));
+
+    // With both limits, the agent arrives at the first one it reaches
+    Agent both{5, 10};
     both.setMaxDistance(100.);
     both.setMaxTime(50);
-    both.incrementDistance(200.);
     CHECK_FALSE(both.hasArrived(20));
-    CHECK(both.hasArrived(60));
+    CHECK(both.hasArrived(60));  // time reached first
+    both.incrementDistance(200.);
+    CHECK(both.hasArrived(20));  // distance reached first
   }
 }

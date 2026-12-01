@@ -15,9 +15,6 @@ namespace dsf {
   using Id = uint64_t;
   using Delay = uint16_t;
 
-  /// @brief Unset time, or no time limit, for a time stored without std::optional
-  inline constexpr std::time_t NULL_TIME{std::numeric_limits<std::time_t>::max()};
-
   enum class SpeedFunction : uint8_t { CUSTOM = 0, LINEAR = 1, CONSTANT = 2 };
   enum Direction : uint8_t {
     RIGHT = 0,  // delta < 0
