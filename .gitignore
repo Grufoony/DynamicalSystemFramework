@@ -35,7 +35,7 @@ examples/scrb*
 examples/*.csv
 examples/*.txt
 examples/*.log
-examples/*.db
+examples/*.db*
 examples/*.pickle
 examples/*html
 
