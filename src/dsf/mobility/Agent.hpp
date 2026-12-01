@@ -29,22 +29,17 @@ namespace dsf::mobility {
   private:
     Id m_id;
     std::time_t m_spawnTime, m_freeTime;
-    std::time_t m_streetEntryTime{0};  // Time-step at which the agent entered its street
-    // Unset ids and times are stored as NULL_ID / NULL_TIME instead of std::optional, which
-    // would double their size with padding (the getters still return std::optional)
-    Id m_streetId{NULL_ID};
-    Id m_srcNodeId{NULL_ID};
-    Id m_srcStreetId{NULL_ID};  // The first street of the agent's trip
-    Id m_nextStreetId{NULL_ID};
+    std::time_t m_streetEntryTime{
+        NULL_TIME};  // Time-step at which the agent entered its street, NULL_TIME before it enters one
+    std::optional<Id> m_streetId;
+    std::optional<Id> m_srcNodeId;
+    std::optional<Id> m_srcStreetId;  // The first street of the agent's trip
+    std::optional<Id> m_nextStreetId;
     double m_speed;
     double m_distance;  // Travelled distance
     double m_maxDistance{
         std::numeric_limits<double>::max()};  // Maximum distance for stochastic agents
     std::time_t m_maxTime{NULL_TIME};         // Maximum time for stochastic agents
-
-    static constexpr std::optional<Id> m_optionalId(Id const id) noexcept {
-      return id == NULL_ID ? std::nullopt : std::make_optional(id);
-    }
     // The route, reversed: the destination street first, then the planned streets still to
     // take after the current one, the next one last, so that advancing is a pop_back.
     std::vector<Id> m_route;
@@ -96,7 +91,7 @@ namespace dsf::mobility {
       m_streetEntryTime = streetEntryTime;
     }
     /// @brief Increment the agent's distance by a given value
-    /// @param distance The value to increment the agent's distance byù
+    /// @param distance The value to increment the agent's distance by
     /// @throw std::invalid_argument, if distance is negative
     void incrementDistance(double distance);
     /// @brief Set the agent's maximum distance
@@ -171,24 +166,16 @@ namespace dsf::mobility {
     };
     /// @brief Get the id of the street currently occupied by the agent
     /// @return The id of the street currently occupied by the agent
-    inline std::optional<Id> streetId() const noexcept {
-      return m_optionalId(m_streetId);
-    };
+    inline std::optional<Id> streetId() const noexcept { return m_streetId; };
     /// @brief Get the id of the source node of the agent
     /// @return The id of the source node of the agent
-    inline std::optional<Id> srcNodeId() const noexcept {
-      return m_optionalId(m_srcNodeId);
-    };
+    inline std::optional<Id> srcNodeId() const noexcept { return m_srcNodeId; };
     /// @brief Get the id of the first street of the agent's trip
     /// @return The id of the first street of the agent's trip
-    inline std::optional<Id> srcStreetId() const noexcept {
-      return m_optionalId(m_srcStreetId);
-    };
+    inline std::optional<Id> srcStreetId() const noexcept { return m_srcStreetId; };
     /// @brief Get the id of the next street
     /// @return The id of the next street
-    inline std::optional<Id> nextStreetId() const noexcept {
-      return m_optionalId(m_nextStreetId);
-    };
+    inline std::optional<Id> nextStreetId() const noexcept { return m_nextStreetId; };
     /// @brief Get the agent's speed
     /// @return The agent's speed
     inline double speed() const noexcept { return m_speed; };

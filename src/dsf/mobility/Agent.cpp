@@ -10,7 +10,9 @@ namespace dsf::mobility {
       : m_id{id},
         m_spawnTime{spawnTime},
         m_freeTime{0},
-        m_srcNodeId{srcNodeId.value_or(NULL_ID)},
+        m_srcNodeId{srcNodeId},
+        m_srcStreetId{std::nullopt},
+        m_nextStreetId{std::nullopt},
         m_speed{0.},
         m_distance{0.},
         m_bIsIntelligent{false} {
@@ -23,19 +25,20 @@ namespace dsf::mobility {
   void Agent::setSpawnTime(std::time_t const& spawnTime) { m_spawnTime = spawnTime; }
   void Agent::setStreetId(std::optional<Id> streetId) {
     if (!streetId.has_value()) {
-      if (m_nextStreetId == NULL_ID) {
+      if (!m_nextStreetId.has_value()) {
         throw std::logic_error(std::format(
             "Agent {} has no next street id to set the current street id to", m_id));
       }
-      m_streetId = std::exchange(m_nextStreetId, NULL_ID);
+      m_streetId = std::exchange(m_nextStreetId, std::nullopt);
       return;
     }
-    if (m_nextStreetId != NULL_ID) {
+    if (m_nextStreetId.has_value()) {
       throw std::logic_error(std::format(
           "Agent {} has a next street id already set, cannot set street id directly",
           m_id));
     }
-    m_streetId = *streetId;
+    m_streetId = streetId;
+    m_nextStreetId = std::nullopt;
   }
   void Agent::setSpeed(double speed) {
     if (speed < 0.) {
@@ -77,7 +80,8 @@ namespace dsf::mobility {
   void Agent::reset(std::time_t const& spawnTime) {
     m_spawnTime = spawnTime;
     m_freeTime = 0;
-    m_streetId = NULL_ID;
+    m_streetEntryTime = NULL_TIME;
+    m_streetId = std::nullopt;
     m_nextStreetId = m_srcStreetId;
     m_speed = 0.;
     m_distance = 0.;

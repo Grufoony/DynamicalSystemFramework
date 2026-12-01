@@ -99,7 +99,7 @@ TEST_CASE("Agent methods") {
     CHECK_EQ(agent.freeTime(), 1234);
   }
   SUBCASE("setStreetEntryTime and streetEntryTime") {
-    CHECK_EQ(agent.streetEntryTime(), 0);
+    CHECK_EQ(agent.streetEntryTime(), dsf::NULL_TIME);
     agent.setStreetEntryTime(42);
     CHECK_EQ(agent.streetEntryTime(), 42);
   }
@@ -149,6 +149,7 @@ TEST_CASE("Agent methods") {
     agent.setFreeTime(99);
     agent.setStreetId(88);
     agent.setPath(std::vector<dsf::Id>{88, 89});
+    agent.setStreetEntryTime(42);
     agent.reset(555);
     CHECK_EQ(agent.nPlannedStreets(), 0);
     CHECK_EQ(agent.spawnTime(), 555);
@@ -157,6 +158,7 @@ TEST_CASE("Agent methods") {
     CHECK_EQ(agent.distance(), 0.);
     CHECK_EQ(agent.destination(), 100);  // the destination is kept
     CHECK_FALSE(agent.streetId().has_value());
+    CHECK_EQ(agent.streetEntryTime(), dsf::NULL_TIME);
   }
   SUBCASE("reset restarts from the first street") {
     agent.setSrcStreetId(3);
