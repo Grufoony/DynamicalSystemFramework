@@ -79,6 +79,7 @@ namespace dsf::mobility {
     virtual constexpr bool isIntersection() const noexcept { return false; }
     virtual constexpr bool isTrafficLight() const noexcept { return false; }
     virtual constexpr bool isRoundabout() const noexcept { return false; }
+    virtual constexpr bool isStation() const noexcept { return false; }
   };
 
   // A RoadNetwork only links streets to road junctions, so the casts below are safe

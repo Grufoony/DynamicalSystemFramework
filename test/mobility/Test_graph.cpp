@@ -1064,10 +1064,39 @@ TEST_CASE("RoadNetwork") {
         auto& station = graph.makeStation(1, 5);
         THEN("The node 1 is a station and keeps its connections") {
           CHECK(station.isStation());
+          CHECK(graph.node(1).isStation());
+          CHECK_FALSE(graph.node(0).isStation());
           CHECK_EQ(station.managementTime(), 5);
           CHECK_EQ(station.ingoingEdges().size(), 1);
           CHECK_EQ(station.ingoingEdges().front(), &graph.edge(1));
           CHECK_EQ(graph.edge(1).target(), &station);
+        }
+      }
+      WHEN("We import stations from a file") {
+        auto const nNodes{graph.nNodes()};
+        auto const path{std::filesystem::temp_directory_path() /
+                        "dsf_test_graph_stations.txt"};
+        {
+          std::ofstream file{path};
+          file << "Bologna\t5\t4\nModena\t3\t2\n";
+        }
+        graph.importStations(path.string());
+        std::filesystem::remove(path);
+        THEN("They are added after the existing nodes") {
+          REQUIRE_EQ(graph.nNodes(), nNodes + 2);
+          auto const& bologna{graph.node<Station>(nNodes)};
+          CHECK_EQ(bologna.name(), "Bologna");
+          CHECK_EQ(bologna.managementTime(), 5);
+          CHECK_EQ(bologna.capacity(), 4);
+          CHECK_EQ(bologna.nFreeTracks(0), 4);
+          auto const& modena{graph.node<Station>(nNodes + 1)};
+          CHECK_EQ(modena.name(), "Modena");
+          CHECK_EQ(modena.managementTime(), 3);
+          CHECK_EQ(modena.capacity(), 2);
+        }
+        THEN("A missing file is refused") {
+          CHECK_THROWS_AS(graph.importStations("nonexistent_stations.txt"),
+                          std::invalid_argument);
         }
       }
     }

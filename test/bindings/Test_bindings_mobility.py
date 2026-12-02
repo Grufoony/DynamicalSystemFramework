@@ -319,3 +319,114 @@ def test_dynamics_set_mode(dynamics):
     assert dynamics.mode() == mobility.DynamicsMode.NODES
     dynamics.setODs([(0, 1, 1.0)])
     assert dynamics.destinationStreets() == {2, 5, 7}
+
+
+def _make_station_line(n_stations: int, management_time: int) -> mobility.RoadNetwork:
+    # Stations 0 - 1 - ... joined by streets in both directions
+    network = mobility.RoadNetwork()
+    for i in range(n_stations - 1):
+        network.addStreet(2 * i, i, i + 1, 1000.0, 30.0)
+        network.addStreet(2 * i + 1, i + 1, i, 1000.0, 30.0)
+    for i in range(n_stations):
+        network.makeStation(i, management_time)
+    return network
+
+
+def test_train_dynamics_priority():
+    # One track and a management time of 5: the regional train due at 20 waits for
+    # the Frecciarossa due at 23, then for the track
+    dynamics = mobility.TrainDynamics(_make_station_line(2, 5), seed=69)
+    dynamics.setTravelTimeNoise(0.0, float("inf"), 1.0)
+    dynamics.addTrain("R", mobility.TrainType.R, [(0, 0, 20), (1, 50, 0)])
+    dynamics.addTrain("FR", mobility.TrainType.FRECCIAROSSA, [(0, 0, 23), (1, 50, 0)])
+
+    station = dynamics.stations()[0]
+    assert isinstance(dynamics.graph().node(0), mobility.Station)
+    assert station.managementTime() == 5
+    assert station.capacity() == 1
+    assert station.nTrains() == 2
+    assert dynamics.nTrains() == 2
+
+    for _ in range(29):
+        dynamics.evolve()
+    assert dynamics.time_step() == 29
+    regional, frecciarossa = dynamics.trains()
+    assert (regional.name(), regional.type()) == ("R", mobility.TrainType.R)
+    assert regional.stops() == [(0, 0, 20), (1, 50, 0)]
+    assert frecciarossa.freeTime() == 50
+    assert regional.freeTime() == 58
+    assert regional.congestion() == 2
+    assert regional.isAtLastStop()
+    assert station.nTrains() == 0
+    assert station.congestion() == 2
+    assert station.nextFreeTime() == 33
+    assert station.nFreeTracks(32) == 0
+
+    while dynamics.nTrains() > 0:
+        dynamics.evolve()
+    assert dynamics.nArrivedTrains() == 2
+    assert frecciarossa.meanDepartureDelay() == 0.0
+    assert regional.meanDepartureDelay() == 8.0
+    assert regional.meanArrivalDelay() == 8.0
+    assert regional.duration() == 30
+
+
+def test_train_dynamics_rejects_invalid_input():
+    dynamics = mobility.TrainDynamics(_make_station_line(3, 5), seed=69)
+    with pytest.raises(ValueError):
+        dynamics.setTravelTimeNoise(0.0, 0.0, 1.0)
+    with pytest.raises(ValueError):
+        dynamics.addTrain("R", mobility.TrainType.R, [(0, 0, 20)])
+    # There is no street from station 0 to station 2
+    with pytest.raises(ValueError):
+        dynamics.addTrain("R", mobility.TrainType.R, [(0, 0, 20), (2, 50, 0)])
+    assert dynamics.nTrains() == 0
+
+
+def test_train_dynamics_import_and_save(tmp_path):
+    stations_path = tmp_path / "stations.txt"
+    stations_path.write_text("A\t5\t2\nB\t5\t3\n")
+    trains_path = tmp_path / "trains.csv"
+    trains_path.write_text(
+        'T1,Regionale,"[\'A\', \'B\']","[10, 99]","[0, 30]"\n'
+        'T2,Frecciarossa,"[\'B\', \'A\']","[12, 99]","[0, 32]"\n'
+    )
+    network = mobility.RoadNetwork()
+    network.importStations(str(stations_path))
+    assert network.nNodes() == 2
+    assert network.node(1).name() == "B"
+    assert network.node(1).capacity() == 3
+
+    dynamics = mobility.TrainDynamics(network, seed=69)
+    dynamics.setPriorityLossDelay(30)
+    dynamics.importTrains(str(trains_path))
+    dynamics.importTrains(
+        str(trains_path),
+        {"Regionale": mobility.TrainType.RV, "Frecciarossa": mobility.TrainType.ES},
+    )
+    assert dynamics.graph().nEdges() == 2
+    assert [train.type() for train in dynamics.trains()] == [
+        mobility.TrainType.R,
+        mobility.TrainType.FRECCIAROSSA,
+        mobility.TrainType.RV,
+        mobility.TrainType.ES,
+    ]
+    with pytest.raises(ValueError):
+        dynamics.importTrains(str(trains_path), {"Regionale": mobility.TrainType.R})
+
+    for _ in range(200):
+        dynamics.evolve()
+    assert dynamics.nArrivedTrains() == 4
+
+    prefix = str(tmp_path / "results_")
+    dynamics.saveResults(prefix)
+    train_rows = Path(prefix + "tr.txt").read_text().splitlines()
+    assert train_rows[0] == (
+        "Train_id;Train_Priority;Duration;Train_avg_delay_a;Train_avg_delay_d;"
+        "Train_congestion"
+    )
+    assert len(train_rows) == 5
+    assert train_rows[1].startswith("T1;2;20;")
+    station_rows = Path(prefix + "st.txt").read_text().splitlines()
+    assert station_rows[0] == "Station_id;Station_Congestion"
+    assert [row.split(";")[0] for row in station_rows[1:]] == ["A", "B"]

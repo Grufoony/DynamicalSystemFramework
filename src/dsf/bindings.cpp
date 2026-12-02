@@ -96,6 +96,17 @@ NB_MODULE(dsf_cpp, m) {
       .value("CLOSED", dsf::mobility::RoadStatus::CLOSED)
       .export_values();
 
+  // Bind train_t enum
+  nb::enum_<dsf::train_t>(mobility, "TrainType")
+      .value("BUS", dsf::train_t::BUS)
+      .value("SFM", dsf::train_t::SFM)
+      .value("R", dsf::train_t::R)
+      .value("RV", dsf::train_t::RV)
+      .value("IC", dsf::train_t::IC)
+      .value("FRECCIA", dsf::train_t::FRECCIA)
+      .value("FRECCIAROSSA", dsf::train_t::FRECCIAROSSA)
+      .value("ES", dsf::train_t::ES);
+
   // Bind spdlog log level enum
   nb::enum_<spdlog::level::level_enum>(logging, "LogLevel")
       .value("TRACE", spdlog::level::trace)
@@ -562,6 +573,149 @@ NB_MODULE(dsf_cpp, m) {
           TrafficLightPhase: Reference to the requested phase.)doc");
 
   // Bind Measurement to main module
+  // Bind Station class: stations are made by RoadNetwork.makeStation or importStations
+  nb::class_<dsf::mobility::Station, dsf::mobility::RoadJunction>(mobility, "Station")
+      .def(
+          "name",
+          [](dsf::mobility::Station const& self) { return self.name(); },
+          R"doc(Get the name of the station.
+
+    Returns:
+        str: The name.)doc")
+      .def("setCapacity",
+           &dsf::mobility::Station::setCapacity,
+           nb::arg("capacity"),
+           R"doc(Set the capacity of the station, i.e. its number of tracks.
+
+    Args:
+        capacity (int): The number of tracks. New tracks are free.)doc")
+      .def("managementTime",
+           &dsf::mobility::Station::managementTime,
+           R"doc(Get the time a track is busy after a departure.
+
+    Returns:
+        int: The management time, in time steps.)doc")
+      .def(
+          "nTrains",
+          [](dsf::mobility::Station const& self) { return self.trains().size(); },
+          R"doc(Get the number of trains waiting in the station.
+
+    Returns:
+        int: The number of trains.)doc")
+      .def("nFreeTracks",
+           &dsf::mobility::Station::nFreeTracks,
+           nb::arg("time"),
+           R"doc(Get the number of tracks which are free at a given time.
+
+    Args:
+        time (int): The time step.
+
+    Returns:
+        int: The number of tracks no departure keeps busy at that time.)doc")
+      .def("nextFreeTime",
+           &dsf::mobility::Station::nextFreeTime,
+           R"doc(Get the first time step at which a track is free.
+
+    Returns:
+        int: The time step.)doc")
+      .def("congestion",
+           &dsf::mobility::Station::congestion,
+           R"doc(Get the number of times a train could not depart at its planned time.
+
+    Returns:
+        int: The number of postponed departures.)doc");
+
+  // Bind Train class: trains are made by TrainDynamics.addTrain or importTrains
+  nb::class_<dsf::mobility::Train>(mobility, "Train")
+      .def("id",
+           &dsf::mobility::Train::id,
+           R"doc(Get the id of the train.
+
+    Returns:
+        int: The id, i.e. the number of trains added before it.)doc")
+      .def(
+          "name",
+          [](dsf::mobility::Train const& self) { return self.name(); },
+          R"doc(Get the name of the train.
+
+    Returns:
+        str: The name.)doc")
+      .def("type",
+           &dsf::mobility::Train::type,
+           R"doc(Get the type of the train, which gives its priority.
+
+    Returns:
+        TrainType: The type.)doc")
+      .def(
+          "stops",
+          [](dsf::mobility::Train const& self) {
+            std::vector<std::tuple<dsf::Id, std::time_t, std::time_t>> stops;
+            for (auto const& stop : self.stops()) {
+              stops.emplace_back(stop.stationId, stop.arrival, stop.departure);
+            }
+            return stops;
+          },
+          R"doc(Get the timetable of the train.
+
+    Returns:
+        list[tuple[int, int, int]]: For each stop, the id of the station and the
+          scheduled arrival and departure time steps.)doc")
+      .def("stopIndex",
+           &dsf::mobility::Train::stopIndex,
+           R"doc(Get the index of the stop the train departs next from.
+
+    Returns:
+        int: The index of the stop the train waits at or travels to.)doc")
+      .def("stationId",
+           &dsf::mobility::Train::stationId,
+           R"doc(Get the station the train departs next from.
+
+    Returns:
+        int: The id of the station the train waits at or travels to.)doc")
+      .def("isAtLastStop",
+           &dsf::mobility::Train::isAtLastStop,
+           R"doc(Check if the train has no more departures.
+
+    Returns:
+        bool: True if the train waits at, or travels to, its last stop.)doc")
+      .def("departure",
+           &dsf::mobility::Train::departure,
+           R"doc(Get the planned departure from the station the train departs next from.
+
+    Returns:
+        int: The time step, or the largest integer at the last stop.)doc")
+      .def(
+          "freeTime",
+          [](dsf::mobility::Train const& self) { return self.freeTime(); },
+          R"doc(Get the time step at which the train reached, or reaches, its current stop.
+
+    Returns:
+        int: The time step, 0 at the first stop.)doc")
+      .def("duration",
+           &dsf::mobility::Train::duration,
+           R"doc(Get the scheduled duration of the whole trip.
+
+    Returns:
+        int: The time between the first departure and the last arrival.)doc")
+      .def("meanArrivalDelay",
+           &dsf::mobility::Train::meanArrivalDelay,
+           R"doc(Get the mean arrival delay over the stops reached so far.
+
+    Returns:
+        float: The mean difference between actual and scheduled arrival.)doc")
+      .def("meanDepartureDelay",
+           &dsf::mobility::Train::meanDepartureDelay,
+           R"doc(Get the mean departure delay over the stops left so far.
+
+    Returns:
+        float: The mean difference between actual and scheduled departure.)doc")
+      .def("congestion",
+           &dsf::mobility::Train::congestion,
+           R"doc(Get the number of times the departure of the train has been postponed.
+
+    Returns:
+        int: The number of postponements.)doc");
+
   nb::class_<dsf::Measurement<double>>(m, "Measurement")
       .def(nb::init<double, double, std::size_t>(),
            nb::arg("mean"),
@@ -834,6 +988,34 @@ NB_MODULE(dsf_cpp, m) {
 
       Args:
         id (int): Node id.)doc")
+      .def(
+          "makeStation",
+          [](dsf::mobility::RoadNetwork& self, dsf::Id id, unsigned int managementTime)
+              -> dsf::mobility::Station& { return self.makeStation(id, managementTime); },
+          nb::arg("id"),
+          nb::arg("managementTime"),
+          nb::rv_policy::reference_internal,
+          R"doc(Convert the node with the given id into a station.
+
+      Args:
+        id (int): Node id to convert.
+        managementTime (int): The time a track is busy after a departure.
+
+      Returns:
+        Station: Reference to the station, with a track per unit of capacity.)doc")
+      .def("importStations",
+           &dsf::mobility::RoadNetwork::importStations,
+           nb::arg("fileName"),
+           nb::arg("separator") = '\t',
+           R"doc(Add the stations listed in a file.
+
+      The file has no header and one station per row: name, management time,
+      number of tracks. Each station takes the first free id, counting from the
+      number of nodes.
+
+      Args:
+        fileName (str): Path to the file.
+        separator (str, optional): The separator of the file (default is a tab).)doc")
       .def("setStreetStatusById",
            nb::overload_cast<dsf::Id const, dsf::mobility::RoadStatus const>(
                &dsf::mobility::RoadNetwork::setStreetStatusById),
@@ -1769,6 +1951,170 @@ Returns:
 
       Returns:
         None)doc");
+
+  // Bind TrainDynamics class to mobility submodule
+  nb::class_<dsf::mobility::TrainDynamics>(mobility, "TrainDynamics")
+      .def(nb::init<dsf::mobility::RoadNetwork&&, std::optional<unsigned int>>(),
+           nb::arg("graph"),
+           nb::arg("seed") = std::nullopt,
+           R"doc(Create a TrainDynamics instance.
+
+    Trains follow their timetables between the stations of the network. A station
+    has as many tracks as its capacity, and a departure keeps a track busy for the
+    station's management time. Trains depart in order of priority: the highest
+    type first, then the one that headed for the station first.
+
+    Args:
+      graph (RoadNetwork): The network. Trains stop at its stations, which must
+        not be added nor replaced afterwards.
+      seed (int, optional): Seed of the travel time noise.)doc")
+      .def("setConcurrency",
+           &dsf::mobility::TrainDynamics::setConcurrency,
+           nb::arg("concurrency"),
+           R"doc(Set the number of threads used by the simulation.
+
+      The results do not depend on it.
+
+      Args:
+        concurrency (int): Number of threads.)doc")
+      .def("setTravelTimeNoise",
+           &dsf::mobility::TrainDynamics::setTravelTimeNoise,
+           nb::arg("location"),
+           nb::arg("rate"),
+           nb::arg("asymmetry"),
+           R"doc(Set the distribution of the travel time noise.
+
+      A travel time is the scheduled one multiplied by 1 + x, with x drawn from an
+      asymmetric Laplace distribution. The defaults are location 0.0291, rate 8.14
+      and asymmetry 0.869.
+
+      Args:
+        location (float): The location of the distribution.
+        rate (float): The rate of the distribution. An infinite rate gives no
+          fluctuation.
+        asymmetry (float): The asymmetry of the distribution.
+
+      Raises:
+        ValueError: If the rate or the asymmetry is not positive.)doc")
+      .def("setPriorityLossDelay",
+           &dsf::mobility::TrainDynamics::setPriorityLossDelay,
+           nb::arg("delay"),
+           R"doc(Make the fastest trains lose their priority when they are late.
+
+      By default no train loses its priority.
+
+      Args:
+        delay (int): The arrival delay at a stop above which a train of a type
+          above TrainType.IC becomes a TrainType.IC.)doc")
+      .def(
+          "addTrain",
+          [](dsf::mobility::TrainDynamics& self,
+             std::string name,
+             dsf::train_t type,
+             std::vector<std::tuple<dsf::Id, std::time_t, std::time_t>> const& stops) {
+            std::vector<dsf::mobility::TrainStop> trainStops;
+            trainStops.reserve(stops.size());
+            for (auto const& [stationId, arrival, departure] : stops) {
+              trainStops.push_back({stationId, arrival, departure});
+            }
+            self.addTrain(std::move(name), type, std::move(trainStops));
+          },
+          nb::arg("name"),
+          nb::arg("type"),
+          nb::arg("stops"),
+          R"doc(Add a train, waiting at its first stop.
+
+      Args:
+        name (str): The name of the train.
+        type (TrainType): The type of the train.
+        stops (list[tuple[int, int, int]]): The timetable, in travel order: for
+          each stop, the id of the station and the scheduled arrival and
+          departure time steps. The first arrival and the last departure are
+          not used.
+
+      Raises:
+        ValueError: If the timetable has less than two stops, a stop is not a
+          station, there is no street between two consecutive stops, or the
+          first departure is in the past.)doc")
+      .def("importTrains",
+           &dsf::mobility::TrainDynamics::importTrains,
+           nb::arg("fileName"),
+           nb::arg("types") = std::unordered_map<std::string, dsf::train_t>{},
+           R"doc(Import the trains from a CSV file.
+
+      The file has no header and one train per row: name, class, list of the names
+      of the stations, list of the departure times, list of the arrival times, e.g.
+      ``1,Regionale,"['A', 'B']","[10, 99]","[0, 30]"``. Stations are matched by
+      name, and a street is added between two consecutive stops when there is none.
+
+      Args:
+        fileName (str): Path to the file.
+        types (dict[str, TrainType], optional): The type of each train class. By
+          default Autobus, SFM, Regionale, RV, IC, ICN, Frecciabianca,
+          Frecciaargento, Frecciarossa, EC and ES are known.
+
+      Raises:
+        ValueError: If the file does not exist, or it has an unknown station or
+          train class.)doc")
+      .def("evolve",
+           &dsf::mobility::TrainDynamics::evolve,
+           R"doc(Advance the simulation by one time step.)doc")
+      .def(
+          "time_step",
+          [](dsf::mobility::TrainDynamics const& self) { return self.time_step(); },
+          R"doc(Get the current time step.
+
+      Returns:
+        int: The number of time steps evolved so far.)doc")
+      .def("nTrains",
+           &dsf::mobility::TrainDynamics::nTrains,
+           R"doc(Get the number of trains which have not reached their last stop yet.
+
+      Returns:
+        int: The number of trains in the network.)doc")
+      .def("nArrivedTrains",
+           &dsf::mobility::TrainDynamics::nArrivedTrains,
+           R"doc(Get the number of trains which have reached their last stop.
+
+      Returns:
+        int: The number of arrived trains.)doc")
+      .def("trains",
+           &dsf::mobility::TrainDynamics::trains,
+           nb::rv_policy::reference_internal,
+           R"doc(Get all the trains, including the arrived ones.
+
+      Returns:
+        list[Train]: The trains, sorted by id (the order they were added).)doc")
+      .def("stations",
+           &dsf::mobility::TrainDynamics::stations,
+           nb::rv_policy::reference_internal,
+           R"doc(Get the stations of the network.
+
+      Returns:
+        list[Station]: The stations, sorted by id.)doc")
+      .def(
+          "graph",
+          [](dsf::mobility::TrainDynamics& self) -> dsf::mobility::RoadNetwork& {
+            return self.graph();
+          },
+          nb::rv_policy::reference_internal,
+          R"doc(Get the underlying network.
+
+      Returns:
+        RoadNetwork: Reference to the network.)doc")
+      .def("saveResults",
+           &dsf::mobility::TrainDynamics::saveResults,
+           nb::arg("prefix"),
+           R"doc(Save the results of the trains and of the stations in two CSV files.
+
+      The files are ``<prefix>tr.txt`` and ``<prefix>st.txt``, with ';' as
+      separator. For each train: Train_id (its name), Train_Priority (its type),
+      Duration (the scheduled one), Train_avg_delay_a and Train_avg_delay_d (the
+      mean arrival and departure delays, rounded), Train_congestion. For each
+      station: Station_id (its name) and Station_Congestion.
+
+      Args:
+        prefix (str): The prefix of the paths of the two files.)doc");
 
   // Bind TrafficSimulator class to mobility submodule
   nb::class_<dsf::mobility::TrafficSimulator>(mobility, "TrafficSimulator")

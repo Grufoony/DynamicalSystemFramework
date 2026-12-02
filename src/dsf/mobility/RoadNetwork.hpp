@@ -199,6 +199,14 @@ namespace dsf::mobility {
     /// @return A reference to the station
     /// @throws std::invalid_argument if the node does not exist
     Station& makeStation(Id nodeId, const unsigned int managementTime);
+    /// @brief Add the stations listed in a file
+    /// @param fileName The path to the file, with no header and one station per row: name,
+    ///   management time, number of tracks (e.g. the number of directions of the station)
+    /// @param separator The separator of the file (default is a tab)
+    /// @details Each station takes the first free id, counting from the number of nodes,
+    ///   and its number of tracks as capacity.
+    /// @throws std::invalid_argument if the file does not exist
+    void importStations(std::string const& fileName, char const separator = '\t');
 
     /// @brief Add a street to the graph, creating its missing nodes as intersections
     /// @param streetId The street's id
