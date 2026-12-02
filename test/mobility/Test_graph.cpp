@@ -647,7 +647,7 @@ TEST_CASE("RoadNetwork") {
           CHECK_EQ(e10.counterName(), "c1");
           CHECK_EQ(e10.capacity(), 5);
           CHECK(e10.isActive());
-          CHECK_EQ(e10.forbiddenTurns(), std::set<Id>{11, 12});
+          CHECK_EQ(e10.forbiddenTurns(), small_unordered_set<Id>{11, 12});
           CHECK_EQ(e10.laneMapping(),
                    std::vector<Direction>{Direction::STRAIGHT, Direction::LEFT});
           CHECK_EQ(e10.transportCapacity(), doctest::Approx(0.5));
@@ -728,7 +728,7 @@ TEST_CASE("RoadNetwork") {
           CHECK_EQ(e500.nLanes(), 2);
           CHECK_EQ(e500.mobilityClass(), 64u);
           CHECK_EQ(e500.counterName(), "C5");
-          CHECK_EQ(e500.forbiddenTurns(), std::set<Id>{501});
+          CHECK_EQ(e500.forbiddenTurns(), small_unordered_set<Id>{501});
           CHECK_EQ(e500.laneMapping(),
                    std::vector<Direction>{Direction::STRAIGHT, Direction::LEFT});
           CHECK_EQ(e500.getAttribute<std::int64_t>("custom_int"), 7);

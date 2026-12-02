@@ -10,11 +10,11 @@
 
 #include "Agent.hpp"
 #include "RoadJunction.hpp"
+#include "../utility/small_unordered_set.hpp"
 
 #include <format>
 #include <map>
 #include <memory>
-#include <set>
 
 namespace dsf::mobility {
   /// @brief The Intersection class represents a node in the network.
@@ -22,7 +22,7 @@ namespace dsf::mobility {
   class Intersection : public RoadJunction {
   protected:
     std::multimap<int16_t, std::unique_ptr<Agent>> m_agents;
-    std::set<Id>
+    small_unordered_set<Id>
         m_streetPriorities;  // A set containing the street ids that have priority - like main roads
 
   public:
@@ -63,8 +63,8 @@ namespace dsf::mobility {
     // /// @param agentId The agent's id
     // void removeAgent(Id agentId);
     /// @brief Set the node streets with priority
-    /// @param streetPriorities A std::set containing the node's street priorities
-    void setStreetPriorities(std::set<Id> streetPriorities) {
+    /// @param streetPriorities The node's street priorities
+    void setStreetPriorities(small_unordered_set<Id> streetPriorities) {
       m_streetPriorities = std::move(streetPriorities);
     }
     /// @brief Add a street to the node street priorities
@@ -77,7 +77,7 @@ namespace dsf::mobility {
             streetId,
             m_id));
       }
-      m_streetPriorities.emplace(streetId);
+      m_streetPriorities.insert(streetId);
     }
     /// @brief Returns the number of agents currently in the node
     /// @return std::size_t The number of agents currently in the node
@@ -92,11 +92,13 @@ namespace dsf::mobility {
     inline bool isFull() const override { return this->nAgents() >= this->capacity(); }
 
     /// @brief Get the node's street priorities
-    /// @details This function returns a std::set containing the node's street priorities.
+    /// @details This function returns the set of the node's street priorities.
     ///        If a street has priority, it means that the agents that are on that street
     ///        have priority over the agents that are on the other streets.
-    /// @return std::set<Id> A std::set containing the node's street priorities
-    virtual const std::set<Id>& streetPriorities() const { return m_streetPriorities; };
+    /// @return small_unordered_set<Id> const& The node's street priorities
+    virtual const small_unordered_set<Id>& streetPriorities() const {
+      return m_streetPriorities;
+    };
     /// @brief Get the node's agent ids
     /// @return std::set<Id> A std::set containing the node's agent ids
     std::multimap<int16_t, std::unique_ptr<Agent>>& agents() { return m_agents; };

@@ -664,14 +664,14 @@ TEST_CASE("Road") {
       WHEN("A forbidden turn is added") {
         road.addForbiddenTurn(5);
         THEN("The forbidden turn is in the set") {
-          CHECK(road.forbiddenTurns().count(5) == 1);
+          CHECK(road.forbiddenTurns().contains(5));
         }
 
         WHEN("Another forbidden turn is added") {
           road.addForbiddenTurn(10);
           THEN("Both forbidden turns are in the set") {
-            CHECK(road.forbiddenTurns().count(5) == 1);
-            CHECK(road.forbiddenTurns().count(10) == 1);
+            CHECK(road.forbiddenTurns().contains(5));
+            CHECK(road.forbiddenTurns().contains(10));
           }
         }
       }
@@ -679,7 +679,7 @@ TEST_CASE("Road") {
 
     SUBCASE("setForbiddenTurns") {
       WHEN("Forbidden turns are set") {
-        std::set<dsf::Id> turns{2, 4, 6};
+        dsf::small_unordered_set<dsf::Id> turns{2, 4, 6};
         road.setForbiddenTurns(turns);
         THEN("The forbidden turns are set correctly") {
           CHECK_EQ(road.forbiddenTurns(), turns);
@@ -798,7 +798,7 @@ TEST_CASE("Street formatting") {
                                                       dsf::Direction::LEFTANDSTRAIGHT,
                                                       dsf::Direction::LEFT,
                                                       dsf::Direction::UTURN});
-    street.setForbiddenTurns(std::set<dsf::Id>{3, 5});
+    street.setForbiddenTurns(dsf::small_unordered_set<dsf::Id>{3, 5});
 
     std::string formatted = std::format("{}", street);
     CHECK(formatted.find("Lane mapping: R RS S LS L U") != std::string::npos);
