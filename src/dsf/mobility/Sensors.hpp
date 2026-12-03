@@ -18,7 +18,9 @@ namespace dsf::mobility {
     std::size_t m_counter{0};
 
   public:
-    inline void setName(std::string const& name) { m_name = name; }
+    inline void setName(std::string_view name) {
+      m_name = name.empty() ? "N/A" : std::string(name);
+    }
     inline Counter& operator++() {
       ++m_counter;
       return *this;

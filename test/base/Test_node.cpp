@@ -125,7 +125,7 @@ TEST_CASE("Intersection") {
     // Density calculation
     CHECK_EQ(intersection.density(), doctest::Approx(1.0));
     // Street priorities
-    std::set<dsf::Id> priorities{100, 101};
+    dsf::small_unordered_set<dsf::Id> priorities{100, 101};
     Intersection other{0};
     Street street100{100, {&other, &intersection}};
     Street street101{101, {&other, &intersection}};
@@ -134,7 +134,7 @@ TEST_CASE("Intersection") {
     intersection.setStreetPriorities(priorities);
     CHECK_EQ(intersection.streetPriorities(), priorities);
     intersection.addStreetPriority(100);
-    CHECK(intersection.streetPriorities().count(100));
+    CHECK(intersection.streetPriorities().contains(100));
     // Error on adding non-existent street priority
     CHECK_THROWS_AS(intersection.addStreetPriority(999), std::invalid_argument);
   }

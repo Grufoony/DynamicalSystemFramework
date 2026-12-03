@@ -5,6 +5,7 @@
 #include <format>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 namespace dsf::mobility {
   double Road::m_meanVehicleLength = 5.;
@@ -68,8 +69,8 @@ namespace dsf::mobility {
     m_forbiddenTurns.insert(roadId);
     m_bumpRoutingRevision();
   }
-  void Road::setForbiddenTurns(std::set<Id> const& forbiddenTurns) {
-    m_forbiddenTurns = forbiddenTurns;
+  void Road::setForbiddenTurns(small_unordered_set<Id> forbiddenTurns) {
+    m_forbiddenTurns = std::move(forbiddenTurns);
     m_bumpRoutingRevision();
   }
   void Road::setStatus(RoadStatus const status) {

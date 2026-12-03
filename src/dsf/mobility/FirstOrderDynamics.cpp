@@ -416,7 +416,7 @@ namespace dsf::mobility {
     transitionProbabilities.clear();
     double cumulativeProbability = 0.0;
 
-    static std::set<Id> const noForbiddenTurns;
+    static small_unordered_set<Id> const noForbiddenTurns;
     auto const* pForbiddenTurns{&noForbiddenTurns};
     Node const* pPreviousNode{nullptr};
     auto const currentStreetIdOpt{pAgent->streetId()};

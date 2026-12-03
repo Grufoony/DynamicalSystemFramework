@@ -1,13 +1,13 @@
 #pragma once
 
 #include "../base/Edge.hpp"
+#include "../utility/small_unordered_set.hpp"
 
 #include <atomic>
 #include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 
 namespace dsf::mobility {
@@ -33,7 +33,7 @@ namespace dsf::mobility {
     double m_transportCapacity;
     std::string m_name;
     bool m_hasPriority = false;
-    std::set<Id> m_forbiddenTurns;  // Stores the forbidden turns (road ids)
+    small_unordered_set<Id> m_forbiddenTurns;  // Stores the forbidden turns (road ids)
     std::uint8_t m_mobilityClass = 0u;
     RoadStatus m_roadStatus = RoadStatus::OPEN;
 
@@ -94,7 +94,7 @@ namespace dsf::mobility {
     void addForbiddenTurn(Id roadId);
     /// @brief Replace the road's forbidden turns with the given set
     /// @param forbiddenTurns The set of forbidden turns
-    void setForbiddenTurns(std::set<Id> const& forbiddenTurns);
+    void setForbiddenTurns(small_unordered_set<Id> forbiddenTurns);
     /// @brief Set the road type
     /// @param mobilityClass The road type
     inline void setMobilityClass(std::uint8_t const mobilityClass) {
@@ -137,7 +137,7 @@ namespace dsf::mobility {
     /// @return bool Whether the road has priority
     inline auto hasPriority() const noexcept { return m_hasPriority; }
     /// @brief Get the road's forbidden turns
-    /// @return std::set<Id> The road's forbidden turns
+    /// @return small_unordered_set<Id> const& The road's forbidden turns
     /// @details The forbidden turns are the road ids that are not allowed to be used by the agents
     ///          when they are on the road.
     inline auto const& forbiddenTurns() const noexcept { return m_forbiddenTurns; }

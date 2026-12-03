@@ -211,7 +211,7 @@ namespace dsf::mobility {
           std::ranges::replace(forbiddenTurnsStr, ']', ' ');
           std::ranges::replace(forbiddenTurnsStr, ',', ' ');
 
-          std::set<Id> forbiddenTurnsSet;
+          small_unordered_set<Id> forbiddenTurnsSet;
 
           std::stringstream ss(forbiddenTurnsStr);
           std::string turn;
@@ -219,7 +219,7 @@ namespace dsf::mobility {
             forbiddenTurnsSet.insert(static_cast<Id>(std::stoull(turn)));
           }
           if (!forbiddenTurnsSet.empty()) {
-            edge(streetId).setForbiddenTurns(forbiddenTurnsSet);
+            edge(streetId).setForbiddenTurns(std::move(forbiddenTurnsSet));
           }
         } catch (...) {
           spdlog::error("Invalid forbidden_turns for edge {} ({}).",
@@ -527,7 +527,7 @@ namespace dsf::mobility {
         if (forbidden_turns_result.is_array()) {
           auto const turnsArray = forbidden_turns_result.get_array().value();
           if (turnsArray.size() > 0) {
-            std::set<Id> forbiddenTurnsSet;
+            small_unordered_set<Id> forbiddenTurnsSet;
             for (auto const& turn : turnsArray) {
               if (turn.is_uint64()) {
                 forbiddenTurnsSet.insert(static_cast<Id>(turn.get_uint64()));
@@ -540,7 +540,7 @@ namespace dsf::mobility {
               }
             }
             if (!forbiddenTurnsSet.empty()) {
-              edge(edge_id).setForbiddenTurns(forbiddenTurnsSet);
+              edge(edge_id).setForbiddenTurns(std::move(forbiddenTurnsSet));
             }
           }
         } else {

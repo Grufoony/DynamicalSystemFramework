@@ -88,7 +88,7 @@ static void BM_Intersection_IsFull(benchmark::State& state) {
 
 static void BM_Intersection_SetStreetPriorities(benchmark::State& state) {
   dsf::mobility::Intersection intersection(0);
-  std::set<dsf::Id> priorities = {1, 2, 3};
+  dsf::small_unordered_set<dsf::Id> priorities = {1, 2, 3};
   for (auto _ : state) {
     intersection.setStreetPriorities(priorities);
   }
