@@ -100,7 +100,7 @@ namespace dsf::mobility {
       return m_streetPriorities;
     };
     /// @brief Get the node's agent ids
-    /// @return std::set<Id> A std::set containing the node's agent ids
+    /// @return std::multimap<int16_t, std::unique_ptr<Agent>>& A std::multimap containing the node's agent ids
     std::multimap<int16_t, std::unique_ptr<Agent>>& agents() { return m_agents; };
 
     constexpr bool isIntersection() const noexcept final { return true; }
