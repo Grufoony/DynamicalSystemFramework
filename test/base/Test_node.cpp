@@ -392,7 +392,6 @@ TEST_CASE("Station") {
     constexpr dsf::Delay managementTime = 2;
     constexpr double lat = 2.5;
     constexpr double lon = 3.5;
-    const std::string name = "S0001";
     GIVEN("A Station object") {
       WHEN("The Station is created using only an Id") {
         Station station{id, managementTime};
@@ -402,6 +401,8 @@ TEST_CASE("Station") {
           CHECK_EQ(station.capacity(), 1);
           CHECK_EQ(station.transportCapacity(), 1);
           CHECK(station.name().empty());
+          CHECK(station.isStation());
+          CHECK_EQ(station.congestion(), 0);
         }
       }
       WHEN("The Station is created using an Id and coordinates") {
@@ -414,42 +415,96 @@ TEST_CASE("Station") {
           CHECK(station.name().empty());
         }
       }
-      WHEN("The Station is created using a copy constructor") {
-        Station base{id, dsf::geometry::Point(lat, lon), managementTime};
+      WHEN("The Station is created from a junction") {
+        Intersection base{id, dsf::geometry::Point(lat, lon)};
         base.setCapacity(2);
         base.setTransportCapacity(3);
-        base.setName(name);
-        auto copy = base;
-        THEN("Parameters are set correctly") {
-          CHECK_EQ(copy.id(), id);
-          CHECK_EQ(copy.managementTime(), managementTime);
-          CHECK_EQ(copy.capacity(), 2);
-          CHECK_EQ(copy.transportCapacity(), 3);
-          CHECK_EQ(copy.name(), name);
+        base.setName("S0001");
+        Station station{base, managementTime};
+        THEN("Parameters are set correctly, with a track per unit of capacity") {
+          CHECK_EQ(station.id(), id);
+          CHECK_EQ(station.managementTime(), managementTime);
+          CHECK_EQ(station.capacity(), 2);
+          CHECK_EQ(station.transportCapacity(), 3);
+          CHECK_EQ(station.name(), "S0001");
+          CHECK_EQ(station.nFreeTracks(0), 2);
         }
       }
     }
   }
   SUBCASE("Enqueue and dequeue") {
-    constexpr dsf::Id id = 1;
-    constexpr dsf::Delay managementTime = 2;
+    auto const makeTrain = [](dsf::Id const trainId,
+                              dsf::train_t const type,
+                              std::size_t const queueNumber) {
+      auto pTrain{std::make_unique<dsf::mobility::Train>(
+          trainId,
+          0,
+          std::string{},
+          type,
+          std::vector<dsf::mobility::TrainStop>{{1, 0, 10}, {2, 20, 20}})};
+      pTrain->setQueueNumber(queueNumber);
+      return pTrain;
+    };
     GIVEN("A Station object") {
-      Station station{id, managementTime};
+      Station station{1, 2};
       WHEN("A train is enqueued") {
-        station.enqueue(1, dsf::train_t::BUS);
-        THEN("The train is enqueued correctly") {
+        station.enqueue(makeTrain(1, dsf::train_t::BUS, 0));
+        THEN("The train is in the station") {
           CHECK_EQ(station.density(), doctest::Approx(1.));
           CHECK(station.isFull());
-          CHECK_EQ(station.dequeue(), 1);
+          CHECK_EQ(station.dequeue(1)->id(), 1);
           CHECK_FALSE(station.isFull());
+        }
+        THEN("A train which is not in the station cannot be dequeued") {
+          CHECK_THROWS_AS(station.dequeue(2), std::invalid_argument);
         }
       }
       WHEN("Multiple trains are enqueued") {
-        station.enqueue(1, dsf::train_t::RV);
-        station.enqueue(2, dsf::train_t::FRECCIAROSSA);
-        THEN("The trains are enqueued correctly") {
-          CHECK_EQ(station.dequeue(), 2);
-          CHECK_EQ(station.dequeue(), 1);
+        station.enqueue(makeTrain(1, dsf::train_t::RV, 1));
+        station.enqueue(makeTrain(2, dsf::train_t::FRECCIAROSSA, 3));
+        station.enqueue(makeTrain(3, dsf::train_t::RV, 0));
+        station.enqueue(makeTrain(4, dsf::train_t::FRECCIAROSSA, 2));
+        THEN("They are kept by type, then by queue number") {
+          std::vector<dsf::Id> ids;
+          for (auto const& pTrain : station.trains()) {
+            ids.push_back(pTrain->id());
+          }
+          CHECK_EQ(ids, std::vector<dsf::Id>{4, 2, 3, 1});
+        }
+      }
+    }
+  }
+  SUBCASE("Tracks") {
+    GIVEN("A station with two tracks and a management time of 5") {
+      Station station{1, 5};
+      station.setCapacity(2);
+      THEN("Both tracks are free") {
+        CHECK_EQ(station.nFreeTracks(0), 2);
+        CHECK_EQ(station.nextFreeTime(), 0);
+      }
+      THEN("It cannot have zero tracks") {
+        CHECK_THROWS_AS(station.setCapacity(0), std::invalid_argument);
+      }
+      WHEN("A train departs at time 10") {
+        station.occupyTrack(10);
+        THEN("One track is busy until time 15") {
+          CHECK_EQ(station.nFreeTracks(10), 1);
+          CHECK_EQ(station.nFreeTracks(14), 1);
+          CHECK_EQ(station.nFreeTracks(15), 2);
+          CHECK_EQ(station.nextFreeTime(), 0);
+        }
+        AND_WHEN("Another train departs at time 11") {
+          station.occupyTrack(11);
+          THEN("No track is free before time 15") {
+            CHECK_EQ(station.nFreeTracks(11), 0);
+            CHECK_EQ(station.nextFreeTime(), 15);
+            CHECK_EQ(station.nFreeTracks(15), 1);
+            CHECK_EQ(station.nFreeTracks(16), 2);
+          }
+          AND_WHEN("A track is added") {
+            station.setCapacity(3);
+            THEN("It is free") { CHECK_EQ(station.nFreeTracks(11), 1); }
+          }
         }
       }
     }

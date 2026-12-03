@@ -57,6 +57,13 @@ namespace dsf::mobility {
           std::time_t const& spawnTime,
           std::optional<Id> destination = std::nullopt,
           std::optional<Id> srcNodeId = std::nullopt);
+    // Streets own their agents through pointers to Agent, also when they are derived
+    // objects (see Train)
+    virtual ~Agent() = default;
+    Agent(Agent const&) = default;
+    Agent(Agent&&) = default;
+    Agent& operator=(Agent const&) = default;
+    Agent& operator=(Agent&&) = default;
 
     /// @brief Set the id of the source node of the agent
     /// @param srcNodeId The id of the source node

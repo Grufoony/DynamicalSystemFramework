@@ -1294,6 +1294,21 @@ namespace dsf::mobility {
     Road::m_bumpRoutingRevision();
     return m_replaceNode<Station>(m_nodes.at(nodeId), managementTime);
   }
+  void RoadNetwork::importStations(std::string const& fileName, char const separator) {
+    if (!std::filesystem::exists(fileName)) {
+      throw std::invalid_argument(std::format("File {} does not exist", fileName));
+    }
+    csv::CSVFormat format;
+    format.delimiter(separator).no_header();
+    csv::CSVReader reader(fileName, format);
+    for (auto const& row : reader) {
+      auto const stationId{static_cast<Id>(this->nNodes())};
+      addNode<Station>(stationId, static_cast<Delay>(row[1].get<int>()));
+      auto& station{node(stationId)};
+      station.setName(row[0].get<std::string>());
+      station.setCapacity(row[2].get<std::size_t>());
+    }
+  }
   void RoadNetwork::addCoil(Id streetId, std::string const& name) {
     edge(streetId).enableCounter(name);
   }

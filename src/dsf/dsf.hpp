@@ -11,8 +11,8 @@
 #include <spdlog/sinks/basic_file_sink.h>
 
 inline constexpr std::uint8_t DSF_VERSION_MAJOR = 8;
-inline constexpr std::uint8_t DSF_VERSION_MINOR = 1;
-inline constexpr std::uint8_t DSF_VERSION_PATCH = 3;
+inline constexpr std::uint8_t DSF_VERSION_MINOR = 2;
+inline constexpr std::uint8_t DSF_VERSION_PATCH = 0;
 
 namespace dsf::detail {
   constexpr std::size_t digitCount(std::uint8_t value) noexcept {
@@ -87,8 +87,11 @@ namespace dsf {
 #include "mobility/RoadNetwork.hpp"
 #include "mobility/Router.hpp"
 #include "mobility/Roundabout.hpp"
+#include "mobility/Station.hpp"
 #include "mobility/Street.hpp"
 #include "mobility/TrafficLight.hpp"
+#include "mobility/Train.hpp"
+#include "mobility/TrainDynamics.hpp"
 #include "mdt/TrajectoryCollection.hpp"
 #include "utility/TypeTraits/is_node.hpp"
 #include "utility/TypeTraits/is_street.hpp"
