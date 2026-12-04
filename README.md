@@ -8,7 +8,7 @@
 [![TBB](https://img.shields.io/badge/TBB-2023.2.0-blue.svg)](https://github.com/uxlfoundation/oneTBB)
 [![SPDLOG](https://img.shields.io/badge/spdlog-1.17.0-blue.svg)](https://github.com/gabime/spdlog)
 [![CSV](https://img.shields.io/badge/csv_parser-5.8.0-blue.svg)](https://github.com/vincentlaucsb/csv-parser)
-[![JSON](https://img.shields.io/badge/simdjson-5.1.1-blue.svg)](https://github.com/simdjson/simdjson)
+[![JSON](https://img.shields.io/badge/simdjson-5.4.0-blue.svg)](https://github.com/simdjson/simdjson)
 [![SQLite](https://img.shields.io/badge/SQLiteCpp-3.4.0-blue.svg)](https://github.com/SRombauts/SQLiteCpp)
 
 The aim of this project is to rework the original [Traffic Flow Dynamics Model](https://github.com/Grufoony/TrafficFlowDynamicsModel).
