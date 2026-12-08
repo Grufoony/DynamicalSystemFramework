@@ -1402,6 +1402,29 @@ TEST_CASE("FirstOrderDynamics") {
           CHECK(dynamics.destinationStreets().contains(4));
         }
       }
+      WHEN("OD pairs are set again after their destinations were checked") {
+        dynamics.setODs({{5, 4, 1.}});
+        dynamics.evolve();
+        REQUIRE(dynamics.destinationStreets().contains(4));
+        // Street 5 leaves node 5, which no street enters
+        dynamics.setODs({{0, 5, 1.}, {5, 1, 1.}});
+        CHECK_NOTHROW(dynamics.evolve());
+        THEN("Only the new destination which cannot be reached is removed") {
+          CHECK_EQ(dynamics.destinationStreets().size(), 2);
+          CHECK(dynamics.destinationStreets().contains(1));
+          CHECK(dynamics.destinationStreets().contains(4));
+        }
+      }
+      WHEN("Destinations are set again after they were checked") {
+        dynamics.setDestinations({4});
+        dynamics.evolve();
+        dynamics.setDestinations({1, 5});
+        dynamics.evolve();
+        THEN("The new destination which cannot be reached is removed") {
+          CHECK_EQ(dynamics.destinationStreets().size(), 1);
+          CHECK(dynamics.destinationStreets().contains(1));
+        }
+      }
     }
     GIVEN("A disconnected graph") {
       RoadNetwork graph;
@@ -1602,6 +1625,17 @@ TEST_CASE("FirstOrderDynamics") {
                    std::vector<Id>{5, 0, 1, 4});
           CHECK_EQ(dynamics.graph().edge(0).movingAgents().size(), 2);
           CHECK(dynamics.graph().edge(2).movingAgents().empty());
+        }
+      }
+      WHEN("The automatic traffic lights setup replaces node 0 during the run") {
+        dynamics.graph().makeTrafficLight(0);
+        dynamics.evolve();
+        // A traffic light with a single ingoing street is made an intersection again
+        dynamics.graph().autoInitTrafficLights();
+        REQUIRE_FALSE(dynamics.graph().node(0).isTrafficLight());
+        sendAgentsThroughNode0();
+        THEN("The dynamics evolves the new node") {
+          CHECK_EQ(dynamics.graph().edge(0).movingAgents().size(), 2);
         }
       }
       WHEN("A destination without a valid path is removed") {

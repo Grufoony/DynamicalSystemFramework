@@ -132,7 +132,7 @@ namespace dsf::mobility {
   };
   /// @brief The FirstOrderDynamics class represents the dynamics of the network.
   class FirstOrderDynamics : public Dynamics<RoadNetwork> {
-    std::vector<Id> m_nodeIndices;
+    std::vector<RoadJunction*> m_nodePointers;
     std::vector<std::unique_ptr<Agent>> m_agents;
     // The destination streets of the origins, destinations and OD pairs
     std::unordered_set<Id> m_destinationStreets;
@@ -156,8 +156,8 @@ namespace dsf::mobility {
     // The routing revision and number of nodes the router was built with (see m_ensureRouter)
     std::uint64_t m_routerRevision{0};
     std::size_t m_routerNodes{0};
-    // Whether the destinations changed since they were last checked (see m_checkDestinations)
-    bool m_bDestinationsChecked{false};
+    // The destination streets added since they were last checked (see m_checkDestinations)
+    std::vector<Id> m_uncheckedDestinations;
     bool m_reinsertAgents = false;
     // Whether an intelligent agent has ever been added: the current street weights are then
     // refreshed at each time step
@@ -194,8 +194,8 @@ namespace dsf::mobility {
     /// @details A change is a new street or node, or any change bumping the routing revision
     ///   (see Road::routingRevision): a street opened or closed, a maximum speed or forbidden
     ///   turns changed, a node made a roundabout, a traffic light or a station. Changes to the
-    ///   nodes' coordinates are not detected. If the router is up to date, the destinations are
-    ///   checked if they changed since the last check.
+    ///   nodes' coordinates are not detected. If the router is up to date, only the
+    ///   destinations added since the last check are checked.
     void m_ensureRouter();
     /// @brief Rebuild the router, and check the destinations (see m_checkDestinations)
     /// @details The agents which have not departed yet plan their routes again when they
@@ -203,10 +203,18 @@ namespace dsf::mobility {
     ///   next one has been closed (also when they are already queued at its end). Agents
     ///   already inside a node, or on the closed street, still enter or finish it
     void m_rebuildRouter();
+    /// @brief Add a destination street, to be checked if it is a new one
+    /// @param streetId The id of the destination street
+    inline void m_addDestinationStreet(Id const streetId) {
+      if (m_destinationStreets.insert(streetId).second) {
+        m_uncheckedDestinations.push_back(streetId);
+      }
+    }
     /// @brief Remove the destination streets which cannot be reached, logging an error
     /// @details A destination street cannot be reached if it does not exist, is closed, or no
     ///   open street may turn into it. It is removed with every origin, destination and OD
-    ///   pair using it.
+    ///   pair using it. Only the destination streets added since the last check are checked:
+    ///   the others have been checked on the same routing graph.
     void m_checkDestinations();
     /// @brief Get the key identifying an agent's noise on the street costs (see
     ///   setPathRandomness)
@@ -934,6 +942,7 @@ namespace dsf::mobility {
       return;
     }
     m_destinationStreets.clear();
+    m_uncheckedDestinations.clear();
     auto const N{destinations.size()};
     m_destinations.clear();
     if (N == 0) {
@@ -943,7 +952,7 @@ namespace dsf::mobility {
     double const UNIFORM_WEIGHT{1. / N};
     for (auto const& id : destinations) {
       m_destinations.push_back({id, UNIFORM_WEIGHT});
-      m_destinationStreets.insert(id);
+      m_addDestinationStreet(id);
     }
   }
 
