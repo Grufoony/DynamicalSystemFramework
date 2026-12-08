@@ -332,6 +332,38 @@ TEST_CASE("Street") {
     street.dequeue(0, 3);
     street.dequeue(0, 4);  // the queue is now empty
   }
+  SUBCASE("nAgents") {
+    GIVEN("A street with 2 lanes and 4 agents") {
+      Street street{1, nodes(0, 1), 100., 13.89, 2};
+      for (dsf::Id agentId{0}; agentId < 4; ++agentId) {
+        street.addAgent(std::make_unique<Agent>(agentId, 0), 0);
+      }
+      WHEN("Agents are queued, moved between lanes, removed and replaced") {
+        THEN("The number of agents follows each change") {
+          CHECK_EQ(street.nAgents(), 4);
+          street.enqueue(0);
+          street.enqueue(1);
+          street.changeNLanes(1);
+          // Queueing and merging lanes move agents inside the street
+          CHECK_EQ(street.nAgents(), 4);
+          street.dequeue(0, 1);
+          CHECK_EQ(street.nAgents(), 3);
+          street.dequeueMovingAgent();
+          CHECK_EQ(street.nAgents(), 2);
+          street.dequeueArrivedAgent(1);
+          CHECK_EQ(street.nAgents(), 1);
+          // The lane's queue of one agent is replaced by one of two
+          dsf::queue<std::unique_ptr<Agent>> queue;
+          queue.push(std::make_unique<Agent>(4, 0));
+          queue.push(std::make_unique<Agent>(5, 0));
+          street.setQueue(std::move(queue), 0);
+          CHECK_EQ(street.nAgents(), 2);
+          CHECK_EQ(street.nMovingAgents(), 0);
+          CHECK_EQ(street.queue(0).size(), 2);
+        }
+      }
+    }
+  }
   SUBCASE("Flow accumulators") {
     GIVEN("A two-lane street with transport capacity 0.5") {
       Street street{1, nodes(0, 1), 30., 13.8888888889, 2};

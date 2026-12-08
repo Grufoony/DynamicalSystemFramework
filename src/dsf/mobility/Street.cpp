@@ -74,6 +74,8 @@ namespace dsf::mobility {
   }
   void Street::setQueue(dsf::queue<std::unique_ptr<Agent>> queue, size_t index) {
     assert(index < m_lanes.size());
+    m_nAgents += queue.size();
+    m_nAgents -= m_lanes[index].queue.size();
     m_lanes[index].queue = std::move(queue);
   }
   void Street::changeNLanes(int const nLanes, std::optional<double> const speedFactor) {
@@ -139,12 +141,14 @@ namespace dsf::mobility {
     spdlog::trace("Adding {} on {}", *pAgent, *this);
     pAgent->setStreetEntryTime(currentTime);
     m_movingAgents.push(std::move(pAgent));
+    ++m_nAgents;
     if (m_counter.has_value() && m_counterPosition == CounterPosition::ENTRY) {
       ++(*m_counter);
     }
   }
   std::unique_ptr<Agent> Street::dequeueMovingAgent() {
     assert(!m_movingAgents.empty());
+    --m_nAgents;
     return m_movingAgents.extract_top();
   }
   void Street::enqueue(std::size_t const& queueId) {
@@ -160,6 +164,7 @@ namespace dsf::mobility {
     auto& lane{m_lanes[index]};
     assert(!lane.queue.empty());
     auto pAgent{lane.queue.extract_front()};
+    --m_nAgents;
     lane.flowAccumulator.consume();
     m_recordExit(*pAgent, currentTime);
     if (m_counter.has_value() && m_counterPosition == CounterPosition::EXIT) {
@@ -170,6 +175,7 @@ namespace dsf::mobility {
   std::unique_ptr<Agent> Street::dequeueArrivedAgent(std::time_t const currentTime) {
     assert(!m_movingAgents.empty());
     auto pAgent{m_movingAgents.extract_top()};
+    --m_nAgents;
     pAgent->incrementDistance(m_length);
     if (m_counter.has_value() && m_counterPosition == CounterPosition::MIDDLE) {
       ++(*m_counter);
@@ -188,14 +194,6 @@ namespace dsf::mobility {
       m_agentData->operator[](m_id).push_back(AgentStreetRecord{
           .agentId = agent.id(), .timeIn = insertionTime, .timeOut = currentTime});
     }
-  }
-
-  std::size_t Street::nAgents() const {
-    auto nAgents{m_movingAgents.size()};
-    for (auto const& lane : m_lanes) {
-      nAgents += lane.queue.size();
-    }
-    return nAgents;
   }
 
   std::vector<Direction> Street::laneMapping() const {

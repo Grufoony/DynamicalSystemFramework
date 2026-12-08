@@ -58,6 +58,7 @@ namespace dsf::mobility {
   /// @brief The Street class represents a street in the network.
   class Street : public Road {
   private:
+    std::size_t m_nAgents{0};
     std::vector<Lane> m_lanes;
     dsf::priority_queue<std::unique_ptr<Agent>,
                         std::vector<std::unique_ptr<Agent>>,
@@ -173,7 +174,7 @@ namespace dsf::mobility {
     }
     /// @brief  Get the number of agents on the street
     /// @return std::size_t, The number of agents on the street
-    std::size_t nAgents() const final;
+    inline std::size_t nAgents() const noexcept final { return m_nAgents; }
 
     /// @brief Get the name of the counter
     /// @return std::string The name of the counter
