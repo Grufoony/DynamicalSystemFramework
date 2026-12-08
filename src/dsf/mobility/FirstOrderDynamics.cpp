@@ -15,9 +15,6 @@ namespace dsf::mobility {
       : Dynamics<RoadNetwork>(std::move(graph), seed), m_mode{mode} {
     // Set defaults for speed function
     this->setSpeedFunction(SpeedFunction::LINEAR, 0.8);
-    for (auto const& [nodeId, pNode] : this->graph().nodes()) {
-      m_nodeIndices.push_back(nodeId);
-    }
   }
 
   void FirstOrderDynamics::importODsFromCSV(std::string_view const fileName,
@@ -551,6 +548,10 @@ namespace dsf::mobility {
                                           RoadJunction* pNode,
                                           std::mt19937_64& rng) {
     assert(pStreet->target() == pNode);
+    if (pStreet->nAgents() == 0) {
+      // Nothing to move: the street is left untouched
+      return;
+    }
     auto const nLanes = pStreet->nLanes();
     // Enqueue moving agents if their free time is up
     while (!pStreet->movingAgents().empty()) {
@@ -1061,16 +1062,7 @@ namespace dsf::mobility {
     for (std::size_t i{0}; i < m_agents.size(); ++i) {
       auto& pAgent{m_agents[i]};
       if (!pAgent->srcNodeId().has_value()) {
-        auto const nodeIndex{nodeDist(this->m_generator)};
-        if (m_nodeIndices.size() == this->graph().nNodes()) {
-          // Nodes are never removed, so m_nodeIndices still follows the nodes'
-          // iteration order: no need to walk the map
-          pAgent->setSrcNodeId(m_nodeIndices[nodeIndex]);
-        } else {
-          auto nodeIt{this->graph().nodes().begin()};
-          std::advance(nodeIt, nodeIndex);
-          pAgent->setSrcNodeId((*nodeIt).first);
-        }
+        pAgent->setSrcNodeId(m_nodePointers[nodeDist(this->m_generator)]->id());
       }
       auto const* pSourceNode{&this->graph().node(*(pAgent->srcNodeId()))};
       if (!canHost(pSourceNode)) {
@@ -1658,6 +1650,11 @@ namespace dsf::mobility {
     this->m_taskArena.execute([this] { m_router.build(this->graph()); });
     m_routerRevision = Road::routingRevision();
     m_routerNodes = this->graph().nNodes();
+    m_nodePointers.clear();
+    m_nodePointers.reserve(m_routerNodes);
+    for (auto const& [nodeId, pNode] : this->graph().nodes()) {
+      m_nodePointers.push_back(pNode);
+    }
     // The waiting agents plan their routes on the new routing graph
     for (auto& pAgent : m_agents) {
       pAgent->dropPath();
@@ -1878,7 +1875,7 @@ namespace dsf::mobility {
     // move the first agent of each street queue, if possible, putting it in the next node
     bool const bUpdateData =
         m_dataUpdatePeriod.has_value() && this->time_step() % *m_dataUpdatePeriod == 0;
-    auto const numNodes{this->graph().nNodes()};
+    auto const numNodes{m_nodePointers.size()};
     auto const numEdges{this->graph().nEdges()};
     spdlog::debug("Init evolving streets at time {}", this->time_step());
     const auto grainSize = std::max<std::size_t>(1, numNodes / (n_threads * 8));
@@ -1890,10 +1887,10 @@ namespace dsf::mobility {
             // Looked up once per task: draws then cost as much as with a plain engine
             auto& rng = this->m_threadGenerators.local();
             for (std::size_t i = range.begin(); i != range.end(); ++i) {
-              auto* pNode = &this->graph().node(m_nodeIndices[i]);
+              auto* pNode = m_nodePointers[i];
               for (auto* pStreet : pNode->ingoingEdges()) {
-                auto const inEdgeId{pStreet->id()};
                 if (bUpdateData && pNode->isTrafficLight()) {
+                  auto const inEdgeId{pStreet->id()};
                   if (!m_queuesAtTrafficLights.contains(inEdgeId)) {
                     auto& tl = dynamic_cast<TrafficLight&>(*pNode);
                     // Walk every phase and register each (street, direction) pair once.
@@ -1979,7 +1976,7 @@ namespace dsf::mobility {
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
           [&](const tbb::blocked_range<std::size_t>& range) {
             for (std::size_t i = range.begin(); i != range.end(); ++i) {
-              auto* pNode = &this->graph().node(m_nodeIndices[i]);
+              auto* pNode = m_nodePointers[i];
               m_evolveNode(pNode);
               if (pNode->isTrafficLight()) {
                 auto& tl = dynamic_cast<TrafficLight&>(*pNode);

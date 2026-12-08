@@ -1627,6 +1627,17 @@ TEST_CASE("FirstOrderDynamics") {
           CHECK(dynamics.graph().edge(2).movingAgents().empty());
         }
       }
+      WHEN("The automatic traffic lights setup replaces node 0 during the run") {
+        dynamics.graph().makeTrafficLight(0);
+        dynamics.evolve();
+        // A traffic light with a single ingoing street is made an intersection again
+        dynamics.graph().autoInitTrafficLights();
+        REQUIRE_FALSE(dynamics.graph().node(0).isTrafficLight());
+        sendAgentsThroughNode0();
+        THEN("The dynamics evolves the new node") {
+          CHECK_EQ(dynamics.graph().edge(0).movingAgents().size(), 2);
+        }
+      }
       WHEN("A destination without a valid path is removed") {
         // Street 5 leaves node 5, which no street enters
         dynamics.setDestinations({4, 5});

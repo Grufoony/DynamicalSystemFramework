@@ -46,6 +46,19 @@ namespace dsf::mobility {
   private:
     std::size_t m_capacity = 0;
 
+    /// @brief Replace a node (see Network::m_replaceNode), recording a change which affects
+    ///   routing
+    /// @details Replacing a node changes the turn rules at it (e.g. U-turns at roundabouts)
+    ///   and leaves any pointer to the old node dangling: the routing revision (see
+    ///   Road::routingRevision) tells the dynamics to plan the routes and look the nodes up
+    ///   again. It hides the base function, so that no replacement skips it.
+    template <typename TNode, typename... TArgs>
+    TNode& m_replaceNode(std::unique_ptr<RoadJunction>& pNode, TArgs&&... args) {
+      Road::m_bumpRoutingRevision();
+      return Network<RoadJunction, Street>::m_replaceNode<TNode>(
+          pNode, std::forward<TArgs>(args)...);
+    }
+
     /// @brief If every node has coordinates, set the street angles
     /// @details The street angles are set using the node's coordinates.
     void m_setStreetAngles();
