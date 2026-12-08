@@ -53,6 +53,46 @@ static void BM_FirstOrderDynamics_AddAgents_RandomODs(benchmark::State& state) {
   state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 
+// Trips inserted one by one, setting the OD pair again before each agent, as when
+// replaying a trip list. The cost of an insertion must not grow with the number of
+// destinations set before
+static void BM_FirstOrderDynamics_AddAgents_PerTripODs(benchmark::State& state) {
+  struct Trips {
+    std::unique_ptr<FirstOrderDynamics> pDynamics;
+    std::vector<dsf::mobility::ODEntry> trips;
+  };
+  static std::map<std::int64_t, Trips> cache;
+  auto it = cache.find(state.range(0));
+  if (it == cache.end()) {
+    auto pDynamics = makeForliDynamics();
+    pDynamics->killStagnantAgents();
+    auto const origin{evenlySpacedStreets(*pDynamics, 1).begin()->first};
+    std::vector<dsf::mobility::ODEntry> trips;
+    for (auto const& [destination, weight] :
+         evenlySpacedStreets(*pDynamics, static_cast<std::size_t>(state.range(0)), 1)) {
+      if (destination != origin) {
+        trips.push_back({origin, destination, weight});
+      }
+    }
+    pDynamics->setODs(trips);
+    // The first insertion removes the destinations which cannot be reached
+    pDynamics->addAgents(1, AgentInsertionMethod::ODS);
+    std::erase_if(trips, [&](dsf::mobility::ODEntry const& trip) {
+      return !pDynamics->destinationStreets().contains(trip.destination);
+    });
+    it = cache.emplace(state.range(0), Trips{std::move(pDynamics), std::move(trips)})
+             .first;
+  }
+  auto& [pDynamics, trips] = it->second;
+  std::size_t i{0};
+  for (auto _ : state) {
+    pDynamics->setODs({trips[i]});
+    pDynamics->addAgents(1, AgentInsertionMethod::ODS);
+    i = (i + 1) % trips.size();
+  }
+  state.counters["destinations"] = static_cast<double>(trips.size());
+}
+
 static void BM_FirstOrderDynamics_Evolve_ODs(benchmark::State& state) {
   static ScenarioCache cache;
   auto& scenario = cachedScenario(cache, state.range(0), [&state] {
@@ -149,6 +189,12 @@ static void BM_FirstOrderDynamics_Evolve_DataCollection(benchmark::State& state)
 BENCHMARK(BM_FirstOrderDynamics_Empty_Evolve);
 BENCHMARK(BM_FirstOrderDynamics_AddAgents_RandomODs)
     ->ArgName("agents")
+    ->Arg(1000)
+    ->Arg(10000)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_FirstOrderDynamics_AddAgents_PerTripODs)
+    ->ArgName("destinations")
+    ->Arg(1)
     ->Arg(1000)
     ->Arg(10000)
     ->Unit(benchmark::kMicrosecond);

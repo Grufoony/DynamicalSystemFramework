@@ -1,6 +1,7 @@
 #include "FirstOrderDynamics.hpp"
 
 #include <charconv>
+#include <utility>
 
 #include <csv.hpp>
 #include <simdjson.h>
@@ -169,7 +170,7 @@ namespace dsf::mobility {
         m_router.nEdges() != this->graph().nEdges() ||
         m_routerNodes != this->graph().nNodes()) {
       m_rebuildRouter();
-    } else if (!m_bDestinationsChecked) {
+    } else if (!m_uncheckedDestinations.empty()) {
       m_checkDestinations();
     }
   }
@@ -1311,13 +1312,13 @@ namespace dsf::mobility {
             ? (nodeStreetDestinations = m_toStreetWeights(destinations, true))
             : destinations};
     m_destinationStreets.clear();
-    m_bDestinationsChecked = false;
+    m_uncheckedDestinations.clear();
     m_destinations.clear();
     m_destinations.reserve(streetDestinations.size());
     double sumWeights{0.};
     for (auto const& [destinationId, weight] : streetDestinations) {
       sumWeights += weight;
-      m_destinationStreets.insert(destinationId);
+      m_addDestinationStreet(destinationId);
     }
     if (sumWeights <= 0.) {
       throw std::invalid_argument(
@@ -1579,12 +1580,11 @@ namespace dsf::mobility {
     }
     m_ODs.clear();
     m_ODCumulativeWeights.clear();
-    m_bDestinationsChecked = false;
     m_ODs.reserve(streetODs.size());
     auto const sumWeights = std::accumulate(
         streetODs.begin(), streetODs.end(), 0., [this](double sum, ODEntry const& od) {
           // Add the destinations while summing weights
-          m_destinationStreets.insert(od.destination);
+          m_addDestinationStreet(od.destination);
           return sum + od.weight;
         });
     if (sumWeights <= 0.) {
@@ -1607,7 +1607,6 @@ namespace dsf::mobility {
       std::unordered_map<Id, ConditionalOrigin> const& conditionalODs) {
     m_originToDestinations.clear();
     m_originToDestinations.reserve(conditionalODs.size());
-    m_bDestinationsChecked = false;
     std::unordered_map<Id, double> originWeights;
     for (auto const& [originId, conditionalOrigin] : conditionalODs) {
       auto const& [originWeight, originDestinations] = conditionalOrigin;
@@ -1634,7 +1633,7 @@ namespace dsf::mobility {
             originId));
       }
       for (auto& [destinationId, weight] : streetDestinations) {
-        m_destinationStreets.insert(destinationId);
+        m_addDestinationStreet(destinationId);
         weight /= sumDestinationWeights;
       }
       // Each origin street gets the origin's destinations (setOrigins splits its weight)
@@ -1663,14 +1662,16 @@ namespace dsf::mobility {
     for (auto& pAgent : m_agents) {
       pAgent->dropPath();
     }
+    // The destinations were checked on the previous routing graph: check them all again
+    m_uncheckedDestinations.assign(m_destinationStreets.begin(),
+                                   m_destinationStreets.end());
     m_checkDestinations();
   }
   void FirstOrderDynamics::m_checkDestinations() {
-    m_bDestinationsChecked = true;
     // Agents drive their destination street: it must exist, be open, and be entered from an
     // open street by an allowed turn
     std::vector<Id> unreachable;
-    for (auto const destinationId : m_destinationStreets) {
+    for (auto const destinationId : std::exchange(m_uncheckedDestinations, {})) {
       if (!this->graph().edges().contains(destinationId)) {
         spdlog::error("The destination street {} does not exist", destinationId);
         unreachable.push_back(destinationId);

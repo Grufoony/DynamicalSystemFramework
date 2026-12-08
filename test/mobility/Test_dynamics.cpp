@@ -1402,6 +1402,29 @@ TEST_CASE("FirstOrderDynamics") {
           CHECK(dynamics.destinationStreets().contains(4));
         }
       }
+      WHEN("OD pairs are set again after their destinations were checked") {
+        dynamics.setODs({{5, 4, 1.}});
+        dynamics.evolve();
+        REQUIRE(dynamics.destinationStreets().contains(4));
+        // Street 5 leaves node 5, which no street enters
+        dynamics.setODs({{0, 5, 1.}, {5, 1, 1.}});
+        CHECK_NOTHROW(dynamics.evolve());
+        THEN("Only the new destination which cannot be reached is removed") {
+          CHECK_EQ(dynamics.destinationStreets().size(), 2);
+          CHECK(dynamics.destinationStreets().contains(1));
+          CHECK(dynamics.destinationStreets().contains(4));
+        }
+      }
+      WHEN("Destinations are set again after they were checked") {
+        dynamics.setDestinations({4});
+        dynamics.evolve();
+        dynamics.setDestinations({1, 5});
+        dynamics.evolve();
+        THEN("The new destination which cannot be reached is removed") {
+          CHECK_EQ(dynamics.destinationStreets().size(), 1);
+          CHECK(dynamics.destinationStreets().contains(1));
+        }
+      }
     }
     GIVEN("A disconnected graph") {
       RoadNetwork graph;
