@@ -224,7 +224,7 @@ namespace dsf::mobility {
           "FirstOrderDynamics::m_addAgentsODs: No origin-destination pairs provided");
     }
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -277,7 +277,7 @@ namespace dsf::mobility {
   }
   void FirstOrderDynamics::m_addAgentsRandomODs(std::size_t nAgents) {
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -341,7 +341,7 @@ namespace dsf::mobility {
   }
   void FirstOrderDynamics::m_addAgentsConditionalRandomODs(std::size_t nAgents) {
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -710,9 +710,9 @@ namespace dsf::mobility {
         continue;
       }
 
-      if (m_timeToleranceFactor.has_value()) {
+      if (m_killToleranceFactor.has_value()) {
         auto const timeDiff{this->time_step() - pAgentTemp->freeTime()};
-        auto const timeTolerance{*m_timeToleranceFactor *
+        auto const timeTolerance{*m_killToleranceFactor *
                                  std::ceil(pStreet->length() / pStreet->maxSpeed())};
         if (timeDiff > timeTolerance) {
           spdlog::debug(
@@ -1243,21 +1243,21 @@ namespace dsf::mobility {
                       timeToleranceFactor,
                       *m_rerouteToleranceFactor));
     }
-    m_timeToleranceFactor = timeToleranceFactor;
+    m_killToleranceFactor = timeToleranceFactor;
   }
   void FirstOrderDynamics::rerouteStagnantAgents(double timeToleranceFactor) {
     if (timeToleranceFactor <= 0.) {
       throw std::invalid_argument(std::format(
           "The time tolerance factor ({}) must be positive", timeToleranceFactor));
     }
-    if (m_timeToleranceFactor.has_value() &&
-        timeToleranceFactor >= *m_timeToleranceFactor) {
+    if (m_killToleranceFactor.has_value() &&
+        timeToleranceFactor >= *m_killToleranceFactor) {
       throw std::invalid_argument(
           std::format("The time tolerance factor for rerouting stagnant agents ({}) must "
                       "be lower than "
                       "the one for killing them ({})",
                       timeToleranceFactor,
-                      *m_timeToleranceFactor));
+                      *m_killToleranceFactor));
     }
     m_rerouteToleranceFactor = timeToleranceFactor;
   }
@@ -1787,7 +1787,7 @@ namespace dsf::mobility {
 
   void FirstOrderDynamics::addAgentsUniformly(std::size_t nAgents,
                                               std::optional<Id> optDestinationId) {
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "

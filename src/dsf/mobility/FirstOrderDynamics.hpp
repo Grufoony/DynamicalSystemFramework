@@ -177,7 +177,7 @@ namespace dsf::mobility {
     std::optional<double> m_meanTravelDistance{std::nullopt};
     std::optional<std::time_t> m_meanTravelTime{std::nullopt};
     std::optional<Delay> m_dataUpdatePeriod;
-    std::optional<double> m_timeToleranceFactor{std::nullopt};
+    std::optional<double> m_killToleranceFactor{std::nullopt};
     std::optional<double> m_rerouteToleranceFactor{std::nullopt};
     bool m_forcePriorities{false};
     bool m_bAllowRandomUTurns{true};
