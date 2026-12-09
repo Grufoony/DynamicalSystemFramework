@@ -1372,7 +1372,10 @@ NB_MODULE(dsf_cpp, m) {
       timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 40).
 
     Returns:
-      None)doc")
+      None
+
+    Raises:
+      ValueError: If the factor is not positive, or not greater than the rerouting one, if set.)doc")
       .def("rerouteStagnantAgents",
            &dsf::mobility::FirstOrderDynamics::rerouteStagnantAgents,
            nb::arg("timeToleranceFactor") = 3.,
@@ -1389,7 +1392,10 @@ NB_MODULE(dsf_cpp, m) {
       timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 3).
 
     Returns:
-      None)doc")
+      None
+
+    Raises:
+      ValueError: If the factor is not positive, or not lower than the killing one, if set.)doc")
       .def(
           "setDestinations",
           [](dsf::mobility::FirstOrderDynamics& self,

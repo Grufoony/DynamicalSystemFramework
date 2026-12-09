@@ -2568,6 +2568,16 @@ TEST_CASE("FirstOrderDynamics") {
       };
       CHECK_THROWS_AS(FirstOrderDynamics(makeGraph(true), 69).rerouteStagnantAgents(0.),
                       std::invalid_argument);
+      THEN("The killing factor must be greater than the rerouting one, in any order") {
+        FirstOrderDynamics dynamics{makeGraph(true), 69};
+        dynamics.rerouteStagnantAgents(3.);
+        CHECK_THROWS_AS(dynamics.killStagnantAgents(3.), std::invalid_argument);
+        CHECK_THROWS_AS(dynamics.killStagnantAgents(2.), std::invalid_argument);
+        CHECK_NOTHROW(dynamics.killStagnantAgents(4.));
+        CHECK_THROWS_AS(dynamics.rerouteStagnantAgents(4.), std::invalid_argument);
+        CHECK_THROWS_AS(dynamics.rerouteStagnantAgents(5.), std::invalid_argument);
+        CHECK_NOTHROW(dynamics.rerouteStagnantAgents(1.));
+      }
       WHEN("Stagnant agents are not rerouted") {
         FirstOrderDynamics dynamics{makeGraph(true), 69};
         addAgents(dynamics);

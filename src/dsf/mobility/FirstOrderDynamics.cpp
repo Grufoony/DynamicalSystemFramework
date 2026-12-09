@@ -1234,12 +1234,30 @@ namespace dsf::mobility {
       throw std::invalid_argument(std::format(
           "The time tolerance factor ({}) must be positive", timeToleranceFactor));
     }
+    if (m_rerouteToleranceFactor.has_value() &&
+        timeToleranceFactor <= *m_rerouteToleranceFactor) {
+      throw std::invalid_argument(
+          std::format("The time tolerance factor for killing stagnant agents ({}) must "
+                      "be greater than "
+                      "the one for rerouting them ({})",
+                      timeToleranceFactor,
+                      *m_rerouteToleranceFactor));
+    }
     m_timeToleranceFactor = timeToleranceFactor;
   }
   void FirstOrderDynamics::rerouteStagnantAgents(double timeToleranceFactor) {
     if (timeToleranceFactor <= 0.) {
       throw std::invalid_argument(std::format(
           "The time tolerance factor ({}) must be positive", timeToleranceFactor));
+    }
+    if (m_timeToleranceFactor.has_value() &&
+        timeToleranceFactor >= *m_timeToleranceFactor) {
+      throw std::invalid_argument(
+          std::format("The time tolerance factor for rerouting stagnant agents ({}) must "
+                      "be lower than "
+                      "the one for killing them ({})",
+                      timeToleranceFactor,
+                      *m_timeToleranceFactor));
     }
     m_rerouteToleranceFactor = timeToleranceFactor;
   }

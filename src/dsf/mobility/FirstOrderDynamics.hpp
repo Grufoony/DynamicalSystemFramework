@@ -389,7 +389,8 @@ namespace dsf::mobility {
     /// @param timeToleranceFactor The time tolerance factor
     /// @details Agents are killed before they are rerouted (see rerouteStagnantAgents): the
     ///   factor should be several times the rerouting one, or no agent is rerouted.
-    /// @throw std::invalid_argument If the time tolerance factor is not positive
+    /// @throw std::invalid_argument If the time tolerance factor is not positive, or not
+    ///   greater than the rerouting one, if set
     void killStagnantAgents(double timeToleranceFactor = 40.);
     /// @brief Set the time tolerance factor for rerouting stagnant agents.
     ///   An agent which could leave its street, but has been waiting for longer than
@@ -403,7 +404,8 @@ namespace dsf::mobility {
     ///   this factor well below the killing one.
     ///   The reroutings are counted in AgentStats::nRerouted: an agent rerouted twice counts
     ///   twice.
-    /// @throw std::invalid_argument If the time tolerance factor is not positive
+    /// @throw std::invalid_argument If the time tolerance factor is not positive, or not
+    ///   lower than the killing one, if set
     void rerouteStagnantAgents(double timeToleranceFactor = 3.);
     /// @brief Enable data saving (compatibility wrapper; persistence is handled by TrafficSimulator).
     void saveData(std::time_t const savingInterval,
