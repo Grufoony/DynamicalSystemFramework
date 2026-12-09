@@ -139,6 +139,19 @@ namespace dsf::mobility {
                                   Id goalStreetId,
                                   RouteWeights weights,
                                   std::uint64_t agentKey = 0) const;
+    /// @brief Plan a route which starts with one of the given streets, to the end of a street
+    /// @param fromStreetIds The streets the route may start with: the cost of the first street
+    ///   counts
+    /// @param goalStreetId The street to reach and travel: its cost is counted
+    /// @param weights The street costs to plan on
+    /// @param agentKey A key identifying the agent, for its noise (see setPathRandomness)
+    /// @return std::vector<Id> The ids of the streets to travel, from one of fromStreetIds to
+    ///   goalStreetId, or an empty vector if goalStreetId cannot be reached
+    /// @throws std::out_of_range if a street is not in the routing graph
+    std::vector<Id> routeFromStreets(std::span<Id const> fromStreetIds,
+                                     Id goalStreetId,
+                                     RouteWeights weights,
+                                     std::uint64_t agentKey = 0) const;
     /// @brief Get the cost of a route
     /// @param route The ids of the streets of the route
     /// @param weights The street costs to use

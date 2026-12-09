@@ -1057,6 +1057,34 @@ NB_MODULE(dsf_cpp, m) {
     Raises:
       IndexError: If the node or the street is not in the routing graph.)doc")
       .def(
+          "routeFromStreets",
+          [](const dsf::mobility::Router& self,
+             const std::vector<dsf::Id>& fromStreetIds,
+             dsf::Id goalStreetId,
+             dsf::mobility::RouteWeights weights,
+             std::uint64_t agentKey) {
+            return self.routeFromStreets(fromStreetIds, goalStreetId, weights, agentKey);
+          },
+          nb::arg("fromStreetIds"),
+          nb::arg("goalStreetId"),
+          nb::arg("weights") = dsf::mobility::RouteWeights::FREE_FLOW,
+          nb::arg("agentKey") = 0,
+          R"doc(Plan a route which starts with one of the given streets, to the end of a street.
+
+    Args:
+      fromStreetIds (list[int]): The streets the route may start with: the cost of the first
+        street counts.
+      goalStreetId (int): The street to reach and travel: its cost is counted.
+      weights (RouteWeights): The street costs to plan on (see route).
+      agentKey (int): The key of the agent, for its noise (default 0).
+
+    Returns:
+      list[int]: The street ids, from one of fromStreetIds to goalStreetId, empty if
+        goalStreetId cannot be reached.
+
+    Raises:
+      IndexError: If a street is not in the routing graph.)doc")
+      .def(
           "routeCost",
           [](dsf::mobility::Router const& self,
              std::vector<dsf::Id> const& route,
@@ -1334,14 +1362,40 @@ NB_MODULE(dsf_cpp, m) {
         float: The fraction in the range [0, 1].)doc")
       .def("killStagnantAgents",
            &dsf::mobility::FirstOrderDynamics::killStagnantAgents,
-           nb::arg("timeToleranceFactor") = 3.,
+           nb::arg("timeToleranceFactor") = 40.,
            R"doc(Enable or configure removal of stagnant agents.
 
+    Agents are killed before they are rerouted (see rerouteStagnantAgents): the factor should
+    be several times the rerouting one, or no agent is rerouted.
+
     Args:
-      timeToleranceFactor (float, optional): Multiplier used to detect stagnation.
+      timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 40).
 
     Returns:
-      None)doc")
+      None
+
+    Raises:
+      ValueError: If the factor is not positive, or not greater than the rerouting one, if set.)doc")
+      .def("rerouteStagnantAgents",
+           &dsf::mobility::FirstOrderDynamics::rerouteStagnantAgents,
+           nb::arg("timeToleranceFactor") = 3.,
+           R"doc(Enable or configure rerouting of stagnant agents.
+
+    An agent which has been waiting for longer than
+    timeToleranceFactor * ceil(street length / street max speed) and finds its next street full
+    plans again through the other streets it may turn into which are not full. Agents are
+    never killed: one without such a way keeps waiting. Random agents are not rerouted. With
+    killStagnantAgents too, keep this factor well below the killing one. In a JSON config:
+    dynamics.reroute_stagnant_agents.
+
+    Args:
+      timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 3).
+
+    Returns:
+      None
+
+    Raises:
+      ValueError: If the factor is not positive, or not lower than the killing one, if set.)doc")
       .def(
           "setDestinations",
           [](dsf::mobility::FirstOrderDynamics& self,

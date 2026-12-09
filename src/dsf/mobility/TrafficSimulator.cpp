@@ -430,7 +430,8 @@ namespace dsf::mobility {
                                          std::size_t const nInserted,
                                          std::size_t const nArrived,
                                          std::size_t const nKilled,
-                                         std::size_t const nRemaining) const {
+                                         std::size_t const nRemaining,
+                                         std::size_t const nRerouted) const {
     // Every inserted agent should be arrived, killed (stagnant pending agents included)
     // or remaining, so ghosts should be 0. Do the subtraction in a signed type anyway,
     // so an imbalance shows up as a negative number instead of wrapping around to ~1.8e19.
@@ -441,7 +442,7 @@ namespace dsf::mobility {
     spdlog::info(
         "Simulation completed. Total agents added: {}\n\tInserted: {} "
         "({:.2f}%)\n\tArrived: {} ({:.2f}%)\n\tKilled: {} ({:.2f}%)\n\tGhosts: {} "
-        "({:.2f}%)\n\tRemaining: {} ({:.2f}%).",
+        "({:.2f}%)\n\tRemaining: {} ({:.2f}%)\n\tReroutings: {}.",
         nAdded,
         nInserted,
         percentOf(nInserted, nAdded),
@@ -454,7 +455,8 @@ namespace dsf::mobility {
             ? 0.
             : static_cast<double>(nGhosts) * 100. / static_cast<double>(nInserted),
         nRemaining,
-        percentOf(nRemaining, nInserted));
+        percentOf(nRemaining, nInserted),
+        nRerouted);
   }
 
   void TrafficSimulator::m_createId() {
@@ -808,6 +810,10 @@ namespace dsf::mobility {
         m_dynamics->killStagnantAgents(
             dynamicsConfig["kill_stagnant_agents"].get_double().value());
       }
+      if (!dynamicsConfig["reroute_stagnant_agents"].error()) {
+        m_dynamics->rerouteStagnantAgents(
+            dynamicsConfig["reroute_stagnant_agents"].get_double().value());
+      }
       if (!dynamicsConfig["importODsFromCSV"].error()) {
         if (hasDynamicODs) {
           spdlog::warn(
@@ -1020,9 +1026,9 @@ namespace dsf::mobility {
       }
       pbar->update();
     }
-    auto const [nAdded, nInserted, nArrived, nKilled, nRemaining] =
+    auto const [nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted] =
         m_dynamics->agentStats();
-    m_logRunSummary(nAdded, nInserted, nArrived, nKilled, nRemaining);
+    m_logRunSummary(nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted);
     if (!m_streetStatusUpdates.empty()) {
       spdlog::warn(
           "{} scheduled street status changes were not made before the end of the run: "
@@ -1124,9 +1130,9 @@ namespace dsf::mobility {
       }
       pbar->update();
     }
-    auto const [nAdded, nInserted, nArrived, nKilled, nRemaining] =
+    auto const [nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted] =
         m_dynamics->agentStats();
-    m_logRunSummary(nAdded, nInserted, nArrived, nKilled, nRemaining);
+    m_logRunSummary(nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted);
     if (!m_streetStatusUpdates.empty()) {
       spdlog::warn(
           "{} scheduled street status changes were not made before the end of the run: "

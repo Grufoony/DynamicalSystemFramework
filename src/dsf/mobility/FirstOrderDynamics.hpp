@@ -92,6 +92,7 @@ namespace dsf::mobility {
     std::size_t nArrived;
     std::size_t nKilled;
     std::size_t nAgents;
+    std::size_t nRerouted;
 
     bool operator==(AgentStats const&) const = default;
   };
@@ -148,7 +149,7 @@ namespace dsf::mobility {
     tbb::concurrent_unordered_map<Id, std::size_t> m_destinationCounts;
     std::unordered_map<Id, std::unordered_map<Id, double>> m_transitionMatrix;
     std::atomic<std::size_t> m_nAgents{0}, m_nAddedAgents{0}, m_nInsertedAgents{0},
-        m_nKilledAgents{0}, m_nArrivedAgents{0};
+        m_nKilledAgents{0}, m_nArrivedAgents{0}, m_nReroutings{0};
     std::function<double(Street const&)> m_speedFunction;
     std::string m_speedFunctionDescription;
     double m_intelligentFraction = 0.;
@@ -176,7 +177,8 @@ namespace dsf::mobility {
     std::optional<double> m_meanTravelDistance{std::nullopt};
     std::optional<std::time_t> m_meanTravelTime{std::nullopt};
     std::optional<Delay> m_dataUpdatePeriod;
-    std::optional<double> m_timeToleranceFactor{std::nullopt};
+    std::optional<double> m_killToleranceFactor{std::nullopt};
+    std::optional<double> m_rerouteToleranceFactor{std::nullopt};
     bool m_forcePriorities{false};
     bool m_bAllowRandomUTurns{true};
 
@@ -229,6 +231,13 @@ namespace dsf::mobility {
     /// @param fromNodeId The node the route starts from
     /// @return std::vector<Id> The route (see Router::routeFromNode), empty if there is none
     std::vector<Id> m_planRouteFromNode(Agent const& agent, Id fromNodeId) const;
+    /// @brief Plan the route of a non-random agent to its destination, starting with one of
+    ///   the given streets
+    /// @param agent The agent
+    /// @param fromStreetIds The streets the route may start with
+    /// @return std::vector<Id> The route (see Router::routeFromStreets), empty if there is none
+    std::vector<Id> m_planRouteFromStreets(Agent const& agent,
+                                           std::span<Id const> fromStreetIds) const;
     /// @brief Set the planned streets of a non-random agent
     /// @param agent The agent
     /// @param route The streets the agent will take after the one it is on or entering,
@@ -378,8 +387,26 @@ namespace dsf::mobility {
     /// @brief Set the time tolerance factor for killing stagnant agents.
     ///   An agent will be considered stagnant if it has not moved for timeToleranceFactor * std::ceil(street_length / street_maxSpeed) time units.
     /// @param timeToleranceFactor The time tolerance factor
-    /// @throw std::invalid_argument If the time tolerance factor is not positive
-    void killStagnantAgents(double timeToleranceFactor = 3.);
+    /// @details Agents are killed before they are rerouted (see rerouteStagnantAgents): the
+    ///   factor should be several times the rerouting one, or no agent is rerouted.
+    /// @throw std::invalid_argument If the time tolerance factor is not positive, or not
+    ///   greater than the rerouting one, if set
+    void killStagnantAgents(double timeToleranceFactor = 40.);
+    /// @brief Set the time tolerance factor for rerouting stagnant agents.
+    ///   An agent which could leave its street, but has been waiting for longer than
+    ///   timeToleranceFactor * std::ceil(street_length / street_maxSpeed) time units and finds
+    ///   its next street full, plans again through the other streets it may turn into which
+    ///   are not full, and takes the cheapest way to its destination among them.
+    /// @param timeToleranceFactor The time tolerance factor
+    /// @details Agents are never killed: one without such a way keeps waiting, and tries again
+    ///   at every time step. Random agents are not rerouted. With killStagnantAgents too, an
+    ///   agent is only rerouted while it has waited for less than the killing tolerance: keep
+    ///   this factor well below the killing one.
+    ///   The reroutings are counted in AgentStats::nRerouted: an agent rerouted twice counts
+    ///   twice.
+    /// @throw std::invalid_argument If the time tolerance factor is not positive, or not
+    ///   lower than the killing one, if set
+    void rerouteStagnantAgents(double timeToleranceFactor = 3.);
     /// @brief Enable data saving (compatibility wrapper; persistence is handled by TrafficSimulator).
     void saveData(std::time_t const savingInterval,
                   bool const saveAverageStats = false,
@@ -707,13 +734,15 @@ namespace dsf::mobility {
     Measurement<double> streetMeanFlow(double threshold, bool above) const;
 
     /// @brief Get agents stats from this Dynamics
-    /// @return AgentStats The numbers of added, inserted, arrived, killed and current agents
+    /// @return AgentStats The numbers of added, inserted, arrived, killed and current agents,
+    ///   and of reroutings of stagnant agents (see rerouteStagnantAgents)
     inline AgentStats agentStats() const noexcept {
       return AgentStats{.nAdded = m_nAddedAgents.load(),
                         .nInserted = m_nInsertedAgents.load(),
                         .nArrived = m_nArrivedAgents.load(),
                         .nKilled = m_nKilledAgents.load(),
-                        .nAgents = m_nAgents.load()};
+                        .nAgents = m_nAgents.load(),
+                        .nRerouted = m_nReroutings.load()};
     }
     /// @brief Print a summary of the dynamics to an output stream
     /// @param os The output stream to write to (default is std::cout)

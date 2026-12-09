@@ -193,6 +193,14 @@ namespace dsf::mobility {
         agent.isIntelligent() ? RouteWeights::CURRENT : RouteWeights::FREE_FLOW,
         m_agentKey(agent));
   }
+  std::vector<Id> FirstOrderDynamics::m_planRouteFromStreets(
+      Agent const& agent, std::span<Id const> fromStreetIds) const {
+    return m_router.routeFromStreets(
+        fromStreetIds,
+        *agent.destination(),
+        agent.isIntelligent() ? RouteWeights::CURRENT : RouteWeights::FREE_FLOW,
+        m_agentKey(agent));
+  }
   void FirstOrderDynamics::m_setPath(Agent& agent, std::span<Id const> route) {
     // The agent keeps its destination, the last street of the route, by itself
     if (route.empty()) {
@@ -216,7 +224,7 @@ namespace dsf::mobility {
           "FirstOrderDynamics::m_addAgentsODs: No origin-destination pairs provided");
     }
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -269,7 +277,7 @@ namespace dsf::mobility {
   }
   void FirstOrderDynamics::m_addAgentsRandomODs(std::size_t nAgents) {
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -333,7 +341,7 @@ namespace dsf::mobility {
   }
   void FirstOrderDynamics::m_addAgentsConditionalRandomODs(std::size_t nAgents) {
     m_nAddedAgents += nAgents;
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -702,9 +710,9 @@ namespace dsf::mobility {
         continue;
       }
 
-      if (m_timeToleranceFactor.has_value()) {
+      if (m_killToleranceFactor.has_value()) {
         auto const timeDiff{this->time_step() - pAgentTemp->freeTime()};
-        auto const timeTolerance{*m_timeToleranceFactor *
+        auto const timeTolerance{*m_killToleranceFactor *
                                  std::ceil(pStreet->length() / pStreet->maxSpeed())};
         if (timeDiff > timeTolerance) {
           spdlog::debug(
@@ -896,6 +904,31 @@ namespace dsf::mobility {
             "next street: {}",
             *pStreet,
             *nextStreet);
+        // A stagnant agent which only waits for room on its next street plans again through
+        // the other streets it may turn into, if they have room. It turns at the next time
+        // step, once right of way has been checked on the new turn, and keeps its lane
+        if (m_rerouteToleranceFactor.has_value() && !pAgentTemp->isRandom() &&
+            this->time_step() - pAgentTemp->freeTime() >
+                *m_rerouteToleranceFactor *
+                    std::ceil(pStreet->length() / pStreet->maxSpeed())) {
+          std::vector<Id> exitIds;
+          for (auto const* pStreetOut : destinationNode->outgoingEdges()) {
+            if (!pStreetOut->isFull() &&
+                m_router.isTurnAllowed(pStreet->id(), pStreetOut->id())) {
+              exitIds.push_back(pStreetOut->id());
+            }
+          }
+          auto const route{m_planRouteFromStreets(*pAgentTemp, exitIds)};
+          if (!route.empty()) {
+            spdlog::debug("Rerouting stagnant {} from {} through street {}",
+                          *pAgentTemp,
+                          *pStreet,
+                          route.front());
+            m_setPath(*pAgentTemp, std::span{route}.subspan(1));
+            pAgentTemp->setNextStreetId(route.front());
+            ++m_nReroutings;
+          }
+        }
         continue;
       }
       auto pAgent{pStreet->dequeue(queueIndex, this->time_step())};
@@ -1201,7 +1234,32 @@ namespace dsf::mobility {
       throw std::invalid_argument(std::format(
           "The time tolerance factor ({}) must be positive", timeToleranceFactor));
     }
-    m_timeToleranceFactor = timeToleranceFactor;
+    if (m_rerouteToleranceFactor.has_value() &&
+        timeToleranceFactor <= *m_rerouteToleranceFactor) {
+      throw std::invalid_argument(
+          std::format("The time tolerance factor for killing stagnant agents ({}) must "
+                      "be greater than "
+                      "the one for rerouting them ({})",
+                      timeToleranceFactor,
+                      *m_rerouteToleranceFactor));
+    }
+    m_killToleranceFactor = timeToleranceFactor;
+  }
+  void FirstOrderDynamics::rerouteStagnantAgents(double timeToleranceFactor) {
+    if (timeToleranceFactor <= 0.) {
+      throw std::invalid_argument(std::format(
+          "The time tolerance factor ({}) must be positive", timeToleranceFactor));
+    }
+    if (m_killToleranceFactor.has_value() &&
+        timeToleranceFactor >= *m_killToleranceFactor) {
+      throw std::invalid_argument(
+          std::format("The time tolerance factor for rerouting stagnant agents ({}) must "
+                      "be lower than "
+                      "the one for killing them ({})",
+                      timeToleranceFactor,
+                      *m_killToleranceFactor));
+    }
+    m_rerouteToleranceFactor = timeToleranceFactor;
   }
   std::vector<Id> FirstOrderDynamics::m_streetIds(Id const id,
                                                   bool const bDestination) const {
@@ -1729,7 +1787,7 @@ namespace dsf::mobility {
 
   void FirstOrderDynamics::addAgentsUniformly(std::size_t nAgents,
                                               std::optional<Id> optDestinationId) {
-    if (m_timeToleranceFactor.has_value() && !m_agents.empty()) {
+    if (m_killToleranceFactor.has_value() && !m_agents.empty()) {
       auto const nStagnantAgents{m_agents.size()};
       spdlog::debug(
           "Removing {} stagnant agents that were not inserted since the previous call to "
@@ -2385,6 +2443,7 @@ namespace dsf::mobility {
        << "Number of inserted agents: " << m_nInsertedAgents << '\n'
        << "Number of arrived agents: " << m_nArrivedAgents << '\n'
        << "Number of killed agents: " << m_nKilledAgents << '\n'
+       << "Number of reroutings of stagnant agents: " << m_nReroutings << '\n'
        << "Current number of agents: " << this->nAgents() << '\n';
   }
 

@@ -274,6 +274,7 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
     "mode": "EDGES",
     "agent_insertion_method": "RANDOM_ODS",
     "kill_stagnant_agents": 10.0,
+    "reroute_stagnant_agents": 5.0,
     "mean_travel_distance": 1000.0,
     "mean_travel_time": 600,
     "importODsFromCSV": { "file": "ods.csv", "separator": "," }
@@ -1080,7 +1081,7 @@ TEST_CASE("TrafficSimulator slow charge with travel and agent data") {
   simulator.run(1, 2, 4);
 
   CHECK_EQ(simulator.dynamics()->time_step(), 20);
-  auto const [nAdded, nInserted, nArrived, nKilled, nRemaining] =
+  auto const [nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted] =
       simulator.dynamics()->agentStats();
   CHECK_GE(nAdded, 10);
   CHECK_GT(nArrived, 0);

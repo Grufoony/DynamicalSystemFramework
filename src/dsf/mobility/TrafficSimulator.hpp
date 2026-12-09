@@ -177,7 +177,8 @@ namespace dsf::mobility {
                          std::size_t const nInserted,
                          std::size_t const nArrived,
                          std::size_t const nKilled,
-                         std::size_t const nRemaining) const;
+                         std::size_t const nRemaining,
+                         std::size_t const nRerouted) const;
     /// @brief Store the network in the edges and nodes tables, unless a network with the
     ///   same id is already there
     void m_dumpNetwork(std::int64_t const networkId) const;
