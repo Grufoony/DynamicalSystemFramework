@@ -92,6 +92,7 @@ namespace dsf::mobility {
     std::size_t nArrived;
     std::size_t nKilled;
     std::size_t nAgents;
+    std::size_t nRerouted;
 
     bool operator==(AgentStats const&) const = default;
   };
@@ -148,7 +149,7 @@ namespace dsf::mobility {
     tbb::concurrent_unordered_map<Id, std::size_t> m_destinationCounts;
     std::unordered_map<Id, std::unordered_map<Id, double>> m_transitionMatrix;
     std::atomic<std::size_t> m_nAgents{0}, m_nAddedAgents{0}, m_nInsertedAgents{0},
-        m_nKilledAgents{0}, m_nArrivedAgents{0};
+        m_nKilledAgents{0}, m_nArrivedAgents{0}, m_nReroutings{0};
     std::function<double(Street const&)> m_speedFunction;
     std::string m_speedFunctionDescription;
     double m_intelligentFraction = 0.;
@@ -396,6 +397,8 @@ namespace dsf::mobility {
     /// @param timeToleranceFactor The time tolerance factor
     /// @details Agents are never killed: one without such a way keeps waiting, and tries again
     ///   at every time step (see killStagnantAgents). Random agents are not rerouted.
+    ///   The reroutings are counted in AgentStats::nRerouted: an agent rerouted twice counts
+    ///   twice.
     /// @throw std::invalid_argument If the time tolerance factor is not positive
     void rerouteStagnantAgents(double timeToleranceFactor = 3.);
     /// @brief Enable data saving (compatibility wrapper; persistence is handled by TrafficSimulator).
@@ -725,13 +728,15 @@ namespace dsf::mobility {
     Measurement<double> streetMeanFlow(double threshold, bool above) const;
 
     /// @brief Get agents stats from this Dynamics
-    /// @return AgentStats The numbers of added, inserted, arrived, killed and current agents
+    /// @return AgentStats The numbers of added, inserted, arrived, killed and current agents,
+    ///   and of reroutings of stagnant agents (see rerouteStagnantAgents)
     inline AgentStats agentStats() const noexcept {
       return AgentStats{.nAdded = m_nAddedAgents.load(),
                         .nInserted = m_nInsertedAgents.load(),
                         .nArrived = m_nArrivedAgents.load(),
                         .nKilled = m_nKilledAgents.load(),
-                        .nAgents = m_nAgents.load()};
+                        .nAgents = m_nAgents.load(),
+                        .nRerouted = m_nReroutings.load()};
     }
     /// @brief Print a summary of the dynamics to an output stream
     /// @param os The output stream to write to (default is std::cout)

@@ -926,6 +926,7 @@ namespace dsf::mobility {
                           route.front());
             m_setPath(*pAgentTemp, std::span{route}.subspan(1));
             pAgentTemp->setNextStreetId(route.front());
+            ++m_nReroutings;
           }
         }
         continue;
@@ -2424,6 +2425,7 @@ namespace dsf::mobility {
        << "Number of inserted agents: " << m_nInsertedAgents << '\n'
        << "Number of arrived agents: " << m_nArrivedAgents << '\n'
        << "Number of killed agents: " << m_nKilledAgents << '\n'
+       << "Number of reroutings of stagnant agents: " << m_nReroutings << '\n'
        << "Current number of agents: " << this->nAgents() << '\n';
   }
 

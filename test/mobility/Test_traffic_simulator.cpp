@@ -1081,7 +1081,7 @@ TEST_CASE("TrafficSimulator slow charge with travel and agent data") {
   simulator.run(1, 2, 4);
 
   CHECK_EQ(simulator.dynamics()->time_step(), 20);
-  auto const [nAdded, nInserted, nArrived, nKilled, nRemaining] =
+  auto const [nAdded, nInserted, nArrived, nKilled, nRemaining, nRerouted] =
       simulator.dynamics()->agentStats();
   CHECK_GE(nAdded, 10);
   CHECK_GT(nArrived, 0);

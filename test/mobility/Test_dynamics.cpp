@@ -1011,7 +1011,7 @@ TEST_CASE("FirstOrderDynamics") {
           dynamics.evolve();
         }
         THEN("Every agent ends its trip as arrived, not killed") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_EQ(nArrived, nAgents);
           CHECK_EQ(nKilled, 0);
@@ -1259,7 +1259,7 @@ TEST_CASE("FirstOrderDynamics") {
         dynamics.addAgent(2, 0);
         dynamics.evolve();
         THEN("It is dropped, without travel nor destination records") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_EQ(nInserted, 1);
           CHECK_EQ(nArrived, 0);
@@ -1665,7 +1665,7 @@ TEST_CASE("FirstOrderDynamics") {
         }
 
         THEN("The summary counts the agent as arrived but not killed") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_EQ(nAdded, 1);
           CHECK_EQ(nInserted, 1);
@@ -1848,7 +1848,7 @@ TEST_CASE("FirstOrderDynamics") {
           dynamics.evolve();
         }
         THEN("Arrived agents are reinserted and none is lost") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nAgents] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nAgents, nRerouted] =
               dynamics.agentStats();
           CHECK(nArrived > 0);
           CHECK_EQ(nAgents + nKilled, 2000);
@@ -2499,7 +2499,7 @@ TEST_CASE("FirstOrderDynamics") {
           dynamics.evolve();
         }
         THEN("The agent is killed instead of waiting forever") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_EQ(nKilled, 1);
           CHECK_EQ(nArrived, 0);
@@ -2520,7 +2520,7 @@ TEST_CASE("FirstOrderDynamics") {
       WHEN("New agents are added") {
         dynamics.addAgents(1, AgentInsertionMethod::ODS);
         THEN("The agents left waiting are counted as killed") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_GT(nKilled, 0);
           CHECK_EQ(nInserted, nArrived + nKilled + nCurrent);
@@ -2574,6 +2574,7 @@ TEST_CASE("FirstOrderDynamics") {
         THEN("The agent waits forever on street 5") {
           CHECK_EQ(dynamics.graph().edge(5).nAgents(), 1);
           CHECK_EQ(dynamics.agentStats().nArrived, 0);
+          CHECK_EQ(dynamics.agentStats().nRerouted, 0);
         }
       }
       WHEN("Stagnant agents are rerouted") {
@@ -2582,11 +2583,12 @@ TEST_CASE("FirstOrderDynamics") {
         addAgents(dynamics);
         THEN(
             "The agent arrives through the long branch, the one at the red light stays") {
-          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent, nRerouted] =
               dynamics.agentStats();
           CHECK_EQ(nArrived, 1);
           CHECK_EQ(nKilled, 0);
           CHECK_EQ(nCurrent, 1);
+          CHECK_EQ(nRerouted, 1);
           CHECK_EQ(dynamics.graph().edge(0).nAgents(), 1);
           CHECK_EQ(dynamics.graph().edge(5).nAgents(), 0);
         }
@@ -2599,6 +2601,7 @@ TEST_CASE("FirstOrderDynamics") {
           CHECK_EQ(dynamics.graph().edge(5).nAgents(), 1);
           CHECK_EQ(dynamics.agentStats().nKilled, 0);
           CHECK_EQ(dynamics.agentStats().nArrived, 0);
+          CHECK_EQ(dynamics.agentStats().nRerouted, 0);
         }
         AND_WHEN("Stagnant agents are also killed") {
           dynamics.killStagnantAgents(2.);
