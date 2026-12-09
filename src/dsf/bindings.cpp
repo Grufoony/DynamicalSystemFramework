@@ -1362,11 +1362,14 @@ NB_MODULE(dsf_cpp, m) {
         float: The fraction in the range [0, 1].)doc")
       .def("killStagnantAgents",
            &dsf::mobility::FirstOrderDynamics::killStagnantAgents,
-           nb::arg("timeToleranceFactor") = 3.,
+           nb::arg("timeToleranceFactor") = 40.,
            R"doc(Enable or configure removal of stagnant agents.
 
+    Agents are killed before they are rerouted (see rerouteStagnantAgents): the factor should
+    be several times the rerouting one, or no agent is rerouted.
+
     Args:
-      timeToleranceFactor (float, optional): Multiplier used to detect stagnation.
+      timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 40).
 
     Returns:
       None)doc")
@@ -1378,11 +1381,12 @@ NB_MODULE(dsf_cpp, m) {
     An agent which has been waiting for longer than
     timeToleranceFactor * ceil(street length / street max speed) and finds its next street full
     plans again through the other streets it may turn into which are not full. Agents are
-    never killed: one without such a way keeps waiting (see killStagnantAgents). Random agents
-    are not rerouted. In a JSON config: dynamics.reroute_stagnant_agents.
+    never killed: one without such a way keeps waiting. Random agents are not rerouted. With
+    killStagnantAgents too, keep this factor well below the killing one. In a JSON config:
+    dynamics.reroute_stagnant_agents.
 
     Args:
-      timeToleranceFactor (float, optional): Multiplier used to detect stagnation.
+      timeToleranceFactor (float, optional): Multiplier used to detect stagnation (default 3).
 
     Returns:
       None)doc")

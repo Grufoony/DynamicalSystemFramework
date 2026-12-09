@@ -387,8 +387,10 @@ namespace dsf::mobility {
     /// @brief Set the time tolerance factor for killing stagnant agents.
     ///   An agent will be considered stagnant if it has not moved for timeToleranceFactor * std::ceil(street_length / street_maxSpeed) time units.
     /// @param timeToleranceFactor The time tolerance factor
+    /// @details Agents are killed before they are rerouted (see rerouteStagnantAgents): the
+    ///   factor should be several times the rerouting one, or no agent is rerouted.
     /// @throw std::invalid_argument If the time tolerance factor is not positive
-    void killStagnantAgents(double timeToleranceFactor = 3.);
+    void killStagnantAgents(double timeToleranceFactor = 40.);
     /// @brief Set the time tolerance factor for rerouting stagnant agents.
     ///   An agent which could leave its street, but has been waiting for longer than
     ///   timeToleranceFactor * std::ceil(street_length / street_maxSpeed) time units and finds
@@ -396,7 +398,9 @@ namespace dsf::mobility {
     ///   are not full, and takes the cheapest way to its destination among them.
     /// @param timeToleranceFactor The time tolerance factor
     /// @details Agents are never killed: one without such a way keeps waiting, and tries again
-    ///   at every time step (see killStagnantAgents). Random agents are not rerouted.
+    ///   at every time step. Random agents are not rerouted. With killStagnantAgents too, an
+    ///   agent is only rerouted while it has waited for less than the killing tolerance: keep
+    ///   this factor well below the killing one.
     ///   The reroutings are counted in AgentStats::nRerouted: an agent rerouted twice counts
     ///   twice.
     /// @throw std::invalid_argument If the time tolerance factor is not positive
