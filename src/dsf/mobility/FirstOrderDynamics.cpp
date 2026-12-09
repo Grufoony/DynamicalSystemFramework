@@ -193,6 +193,14 @@ namespace dsf::mobility {
         agent.isIntelligent() ? RouteWeights::CURRENT : RouteWeights::FREE_FLOW,
         m_agentKey(agent));
   }
+  std::vector<Id> FirstOrderDynamics::m_planRouteFromStreets(
+      Agent const& agent, std::span<Id const> fromStreetIds) const {
+    return m_router.routeFromStreets(
+        fromStreetIds,
+        *agent.destination(),
+        agent.isIntelligent() ? RouteWeights::CURRENT : RouteWeights::FREE_FLOW,
+        m_agentKey(agent));
+  }
   void FirstOrderDynamics::m_setPath(Agent& agent, std::span<Id const> route) {
     // The agent keeps its destination, the last street of the route, by itself
     if (route.empty()) {
@@ -896,6 +904,30 @@ namespace dsf::mobility {
             "next street: {}",
             *pStreet,
             *nextStreet);
+        // A stagnant agent which only waits for room on its next street plans again through
+        // the other streets it may turn into, if they have room. It turns at the next time
+        // step, once right of way has been checked on the new turn, and keeps its lane
+        if (m_rerouteToleranceFactor.has_value() && !pAgentTemp->isRandom() &&
+            this->time_step() - pAgentTemp->freeTime() >
+                *m_rerouteToleranceFactor *
+                    std::ceil(pStreet->length() / pStreet->maxSpeed())) {
+          std::vector<Id> exitIds;
+          for (auto const* pStreetOut : destinationNode->outgoingEdges()) {
+            if (!pStreetOut->isFull() &&
+                m_router.isTurnAllowed(pStreet->id(), pStreetOut->id())) {
+              exitIds.push_back(pStreetOut->id());
+            }
+          }
+          auto const route{m_planRouteFromStreets(*pAgentTemp, exitIds)};
+          if (!route.empty()) {
+            spdlog::debug("Rerouting stagnant {} from {} through street {}",
+                          *pAgentTemp,
+                          *pStreet,
+                          route.front());
+            m_setPath(*pAgentTemp, std::span{route}.subspan(1));
+            pAgentTemp->setNextStreetId(route.front());
+          }
+        }
         continue;
       }
       auto pAgent{pStreet->dequeue(queueIndex, this->time_step())};
@@ -1202,6 +1234,13 @@ namespace dsf::mobility {
           "The time tolerance factor ({}) must be positive", timeToleranceFactor));
     }
     m_timeToleranceFactor = timeToleranceFactor;
+  }
+  void FirstOrderDynamics::rerouteStagnantAgents(double timeToleranceFactor) {
+    if (timeToleranceFactor <= 0.) {
+      throw std::invalid_argument(std::format(
+          "The time tolerance factor ({}) must be positive", timeToleranceFactor));
+    }
+    m_rerouteToleranceFactor = timeToleranceFactor;
   }
   std::vector<Id> FirstOrderDynamics::m_streetIds(Id const id,
                                                   bool const bDestination) const {

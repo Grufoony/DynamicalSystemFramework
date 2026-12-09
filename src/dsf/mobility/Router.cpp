@@ -383,6 +383,19 @@ namespace dsf::mobility {
         agentKey);
   }
 
+  std::vector<Id> Router::routeFromStreets(std::span<Id const> fromStreetIds,
+                                           Id const goalStreetId,
+                                           RouteWeights const weights,
+                                           std::uint64_t const agentKey) const {
+    std::vector<std::uint32_t> starts;
+    starts.reserve(fromStreetIds.size());
+    for (auto const streetId : fromStreetIds) {
+      starts.push_back(m_streetIndex(streetId));
+    }
+    return m_search(
+        starts, true, m_streetIndex(goalStreetId), m_weightSet(weights), agentKey);
+  }
+
   double Router::routeCost(std::span<Id const> route,
                            RouteWeights const weights,
                            std::uint64_t const agentKey) const {

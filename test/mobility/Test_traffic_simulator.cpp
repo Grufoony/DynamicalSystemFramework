@@ -274,6 +274,7 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
     "mode": "EDGES",
     "agent_insertion_method": "RANDOM_ODS",
     "kill_stagnant_agents": 10.0,
+    "reroute_stagnant_agents": 5.0,
     "mean_travel_distance": 1000.0,
     "mean_travel_time": 600,
     "importODsFromCSV": { "file": "ods.csv", "separator": "," }

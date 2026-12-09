@@ -138,6 +138,27 @@ TEST_CASE("Router") {
                  std::vector<Id>{5, 0, 1, 4});
         CHECK_EQ(router.routeFromNode(0, 0, RouteWeights::FREE_FLOW), std::vector<Id>{0});
       }
+      THEN("A route from streets chooses the first street among them") {
+        auto const route{
+            router.routeFromStreets(std::vector<Id>{0, 2}, 4, RouteWeights::FREE_FLOW)};
+        CHECK_EQ(route, std::vector<Id>{0, 1, 4});
+        CHECK_EQ(router.routeFromStreets(std::vector<Id>{2}, 4, RouteWeights::FREE_FLOW),
+                 std::vector<Id>{2, 3, 4});
+        // The cost of the first street counts: the faster street 2 beats the nearer street 1
+        network.edge(0).setMaxSpeed(1.);
+        network.edge(1).setMaxSpeed(1.);
+        router.build(network);
+        CHECK_EQ(
+            router.routeFromStreets(std::vector<Id>{1, 2}, 4, RouteWeights::FREE_FLOW),
+            std::vector<Id>{2, 3, 4});
+        CHECK(router.routeFromStreets(std::vector<Id>{}, 4, RouteWeights::FREE_FLOW)
+                  .empty());
+        CHECK(router.routeFromStreets(std::vector<Id>{4}, 1, RouteWeights::FREE_FLOW)
+                  .empty());
+        CHECK_THROWS_AS(
+            router.routeFromStreets(std::vector<Id>{42}, 4, RouteWeights::FREE_FLOW),
+            std::out_of_range);
+      }
       THEN("A street which cannot be reached gives an empty route") {
         CHECK(router.route(4, 1, RouteWeights::FREE_FLOW).empty());
         CHECK(router.route(0, 5, RouteWeights::FREE_FLOW).empty());

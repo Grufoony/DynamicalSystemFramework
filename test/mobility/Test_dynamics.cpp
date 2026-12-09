@@ -2527,6 +2527,89 @@ TEST_CASE("FirstOrderDynamics") {
         }
       }
     }
+    GIVEN("An agent whose next street is kept full by an agent at a red light") {
+      // Street 5 feeds node 0, from which a short (0->1->2) and a long (0->3->2) branch lead
+      // to street 4. Street 0 only has room for one vehicle, and the light at its end is
+      // never green for it
+      auto const makeGraph = [](bool const bLongBranch) {
+        RoadNetwork graph2;
+        graph2.addStreet(0, std::make_pair(0, 1), 5.);
+        graph2.addStreet(1, std::make_pair(1, 2), 100.);
+        if (bLongBranch) {
+          graph2.addStreet(2, std::make_pair(0, 3), 120.);
+          graph2.addStreet(3, std::make_pair(3, 2), 120.);
+        }
+        graph2.addStreet(4, std::make_pair(2, 4), 10.);
+        graph2.addStreet(5, std::make_pair(5, 0), 30.);
+        graph2.addStreet(6, std::make_pair(6, 1), 30.);
+        auto& tl = graph2.makeTrafficLight(1);
+        TrafficLightPhase phase{10};
+        phase.addGreen(6);
+        tl.addPhase(phase);
+        return graph2;
+      };
+      // The first agent fills street 0, then the second one queues behind it on street 5
+      auto const addAgents = [](FirstOrderDynamics& dynamics) {
+        auto pBlocker = std::make_unique<Agent>(0, 0, 4, 0);
+        pBlocker->setSrcStreetId(0);
+        pBlocker->setNextStreetId(0);
+        dynamics.addAgent(std::move(pBlocker));
+        for (int i{0}; i < 5 && dynamics.graph().edge(0).nAgents() == 0; ++i) {
+          dynamics.evolve();
+        }
+        REQUIRE(dynamics.graph().edge(0).isFull());
+        auto pAgent = std::make_unique<Agent>(1, dynamics.time_step(), 4, 5);
+        pAgent->setSrcStreetId(5);
+        pAgent->setNextStreetId(5);
+        dynamics.addAgent(std::move(pAgent));
+        for (int i{0}; i < 80; ++i) {
+          dynamics.evolve();
+        }
+      };
+      CHECK_THROWS_AS(FirstOrderDynamics(makeGraph(true), 69).rerouteStagnantAgents(0.),
+                      std::invalid_argument);
+      WHEN("Stagnant agents are not rerouted") {
+        FirstOrderDynamics dynamics{makeGraph(true), 69};
+        addAgents(dynamics);
+        THEN("The agent waits forever on street 5") {
+          CHECK_EQ(dynamics.graph().edge(5).nAgents(), 1);
+          CHECK_EQ(dynamics.agentStats().nArrived, 0);
+        }
+      }
+      WHEN("Stagnant agents are rerouted") {
+        FirstOrderDynamics dynamics{makeGraph(true), 69};
+        dynamics.rerouteStagnantAgents(1.);
+        addAgents(dynamics);
+        THEN(
+            "The agent arrives through the long branch, the one at the red light stays") {
+          auto const [nAdded, nInserted, nArrived, nKilled, nCurrent] =
+              dynamics.agentStats();
+          CHECK_EQ(nArrived, 1);
+          CHECK_EQ(nKilled, 0);
+          CHECK_EQ(nCurrent, 1);
+          CHECK_EQ(dynamics.graph().edge(0).nAgents(), 1);
+          CHECK_EQ(dynamics.graph().edge(5).nAgents(), 0);
+        }
+      }
+      WHEN("Stagnant agents are rerouted, but there is no other branch") {
+        FirstOrderDynamics dynamics{makeGraph(false), 69};
+        dynamics.rerouteStagnantAgents(1.);
+        addAgents(dynamics);
+        THEN("The agent keeps waiting and is not killed") {
+          CHECK_EQ(dynamics.graph().edge(5).nAgents(), 1);
+          CHECK_EQ(dynamics.agentStats().nKilled, 0);
+          CHECK_EQ(dynamics.agentStats().nArrived, 0);
+        }
+        AND_WHEN("Stagnant agents are also killed") {
+          dynamics.killStagnantAgents(2.);
+          dynamics.evolve();
+          THEN("Both stagnant agents are killed") {
+            CHECK_EQ(dynamics.agentStats().nKilled, 2);
+            CHECK_EQ(dynamics.agentStats().nAgents, 0);
+          }
+        }
+      }
+    }
   }
   SUBCASE("Intersection right of way") {
     GIVEN("A dynamics object with five nodes and eight streets") {

@@ -808,6 +808,10 @@ namespace dsf::mobility {
         m_dynamics->killStagnantAgents(
             dynamicsConfig["kill_stagnant_agents"].get_double().value());
       }
+      if (!dynamicsConfig["reroute_stagnant_agents"].error()) {
+        m_dynamics->rerouteStagnantAgents(
+            dynamicsConfig["reroute_stagnant_agents"].get_double().value());
+      }
       if (!dynamicsConfig["importODsFromCSV"].error()) {
         if (hasDynamicODs) {
           spdlog::warn(

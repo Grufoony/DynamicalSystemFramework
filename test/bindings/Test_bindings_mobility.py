@@ -81,6 +81,10 @@ def test_dynamics_router_plans_routes(dynamics):
     assert from_street[0] == route[0] and from_street[-1] == goal
     assert router.routeCost(from_street) == pytest.approx(router.routeCost(route))
     assert all(router.isTurnAllowed(a, b) for a, b in itertools.pairwise(route))
+    from_streets = router.routeFromStreets([route[0]], goal)
+    assert from_streets[0] == route[0] and from_streets[-1] == goal
+    assert router.routeCost(from_streets) == pytest.approx(router.routeCost(route))
+    assert router.routeFromStreets([], goal) == []
     with pytest.raises(IndexError):
         router.route(route[0], 123456)
 

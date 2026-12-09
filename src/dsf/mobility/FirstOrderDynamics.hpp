@@ -177,6 +177,7 @@ namespace dsf::mobility {
     std::optional<std::time_t> m_meanTravelTime{std::nullopt};
     std::optional<Delay> m_dataUpdatePeriod;
     std::optional<double> m_timeToleranceFactor{std::nullopt};
+    std::optional<double> m_rerouteToleranceFactor{std::nullopt};
     bool m_forcePriorities{false};
     bool m_bAllowRandomUTurns{true};
 
@@ -229,6 +230,13 @@ namespace dsf::mobility {
     /// @param fromNodeId The node the route starts from
     /// @return std::vector<Id> The route (see Router::routeFromNode), empty if there is none
     std::vector<Id> m_planRouteFromNode(Agent const& agent, Id fromNodeId) const;
+    /// @brief Plan the route of a non-random agent to its destination, starting with one of
+    ///   the given streets
+    /// @param agent The agent
+    /// @param fromStreetIds The streets the route may start with
+    /// @return std::vector<Id> The route (see Router::routeFromStreets), empty if there is none
+    std::vector<Id> m_planRouteFromStreets(Agent const& agent,
+                                           std::span<Id const> fromStreetIds) const;
     /// @brief Set the planned streets of a non-random agent
     /// @param agent The agent
     /// @param route The streets the agent will take after the one it is on or entering,
@@ -380,6 +388,16 @@ namespace dsf::mobility {
     /// @param timeToleranceFactor The time tolerance factor
     /// @throw std::invalid_argument If the time tolerance factor is not positive
     void killStagnantAgents(double timeToleranceFactor = 3.);
+    /// @brief Set the time tolerance factor for rerouting stagnant agents.
+    ///   An agent which could leave its street, but has been waiting for longer than
+    ///   timeToleranceFactor * std::ceil(street_length / street_maxSpeed) time units and finds
+    ///   its next street full, plans again through the other streets it may turn into which
+    ///   are not full, and takes the cheapest way to its destination among them.
+    /// @param timeToleranceFactor The time tolerance factor
+    /// @details Agents are never killed: one without such a way keeps waiting, and tries again
+    ///   at every time step (see killStagnantAgents). Random agents are not rerouted.
+    /// @throw std::invalid_argument If the time tolerance factor is not positive
+    void rerouteStagnantAgents(double timeToleranceFactor = 3.);
     /// @brief Enable data saving (compatibility wrapper; persistence is handled by TrafficSimulator).
     void saveData(std::time_t const savingInterval,
                   bool const saveAverageStats = false,
