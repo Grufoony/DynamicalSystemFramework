@@ -1616,6 +1616,11 @@ Returns:
     is the same at every re-plan: agents with the same trip spread over more routes,
     whatever the weight (see setEdgeWeight).
 
+    The agent also drives the street with its travel time multiplied by that noise, i.e. at
+    the speed given by the speed function over it, random agents included. The mean travel
+    time of a street is kept, its mean speed is not, and an agent may drive faster than the
+    speed limit.
+
     Args:
       sigma (float): The spread of the noise, 0 (default) to plan without noise. Values
         between 0.1 and 0.5 are sensible.

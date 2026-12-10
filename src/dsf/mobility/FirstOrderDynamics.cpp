@@ -176,6 +176,12 @@ namespace dsf::mobility {
     // engines, and stays the same when the agent plans again
     return this->seed() + 0x9E3779B97F4A7C15ULL * agent.id();
   }
+  double FirstOrderDynamics::m_agentSpeed(Agent const& agent,
+                                          Street const& street) const {
+    // The noise multiplies the travel time, as it does the street cost when planning
+    return m_speedFunction(street) /
+           Router::noise(m_agentKey(agent), street.id(), m_router.pathRandomness());
+  }
   std::vector<Id> FirstOrderDynamics::m_planRoute(Agent const& agent,
                                                   Id const fromStreetId) const {
     // Agents drive their destination street, and arrive at its end
@@ -1003,7 +1009,7 @@ namespace dsf::mobility {
                           count);
           }
           pAgent->setStreetId();
-          pAgent->setSpeed(this->m_speedFunction(*nextStreet));
+          pAgent->setSpeed(this->m_agentSpeed(*pAgent, *nextStreet));
           pAgent->setFreeTime(this->time_step() +
                               std::ceil(nextStreet->length() / pAgent->speed()));
           spdlog::debug(
@@ -1042,7 +1048,7 @@ namespace dsf::mobility {
           }
           auto pAgent{roundabout.dequeue()};
           pAgent->setStreetId();
-          pAgent->setSpeed(this->m_speedFunction(*nextStreet));
+          pAgent->setSpeed(this->m_agentSpeed(*pAgent, *nextStreet));
           pAgent->setFreeTime(this->time_step() +
                               std::ceil(nextStreet->length() / pAgent->speed()));
           spdlog::debug(
@@ -1837,7 +1843,7 @@ namespace dsf::mobility {
       this->addAgent(destinationId, streetId);
       auto& pAgent{this->m_agents.back()};
       pAgent->setStreetId();
-      pAgent->setSpeed(this->m_speedFunction(*street));
+      pAgent->setSpeed(this->m_agentSpeed(*pAgent, *street));
       pAgent->setFreeTime(this->time_step() +
                           std::ceil(street->length() / pAgent->speed()));
       street->addAgent(std::move(pAgent), this->time_step());

@@ -3197,6 +3197,33 @@ TEST_CASE("SpeedFunction::CONSTANT") {
         }
       }
     }
+    GIVEN("A dynamics object using the constant speed function and path randomness") {
+      constexpr double sigma{0.5};
+      FirstOrderDynamics dynamics{makeNetwork(), 42};
+      dynamics.setSpeedFunction(dsf::SpeedFunction::CONSTANT);
+      dynamics.setPathRandomness(sigma);
+      WHEN("We evolve the dynamics until the streets are loaded") {
+        load(dynamics);
+        THEN("Every moving agent travels at the speed limit over its own noise") {
+          std::vector<double> factors;
+          for (Id streetId{0}; streetId < 2; ++streetId) {
+            auto const& street{dynamics.graph().edge(streetId)};
+            for (auto const& pAgent : street.movingAgents()) {
+              // The noise the agent perceives on the street cost when it plans
+              auto const noise{Router::noise(
+                  42 + 0x9E3779B97F4A7C15ULL * pAgent->id(), streetId, sigma)};
+              CHECK_EQ(pAgent->speed(), doctest::Approx(street.maxSpeed() / noise));
+              factors.push_back(pAgent->speed() / street.maxSpeed());
+            }
+          }
+          // Agents do not share their noise, and some of them exceed the speed limit
+          REQUIRE(factors.size() > 2);
+          auto const [slowest, fastest] = std::ranges::minmax(factors);
+          CHECK(slowest < 1.);
+          CHECK(fastest > 1.);
+        }
+      }
+    }
     GIVEN("The same dynamics using the linear speed function") {
       FirstOrderDynamics dynamics{makeNetwork(), 42};
       dynamics.setSpeedFunction(dsf::SpeedFunction::LINEAR, 0.8);
