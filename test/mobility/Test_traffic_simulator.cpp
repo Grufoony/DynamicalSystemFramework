@@ -1371,3 +1371,83 @@ TEST_CASE("TrafficSimulator SQL layout") {
   removeDatabase(dbPath);
   std::filesystem::remove(edgesPath);
 }
+
+TEST_CASE("TrafficSimulator street speed standard deviation") {
+  // The standard deviation of the speeds on a street is the sample one: it needs two
+  // observations, and is stored as NULL (an empty CSV field) with one
+  auto const edgesPath = makeUniquePath("traffic_simulator_edges_", ".csv");
+  writeTinyEdgesCsv(edgesPath);
+
+  auto const run = [&edgesPath](TrafficSimulator& simulator) {
+    simulator.importRoadNetwork(edgesPath.string());
+    REQUIRE(simulator.dynamics() != nullptr);
+    simulator.dynamics()->setODs(std::vector<dsf::mobility::ODEntry>{{0, 1, 1.0}});
+    simulator.saveData(5, true, true, false, false);
+    simulator.setTimeFrame(0, 15);
+    simulator.setAgentInsertionMethod(AgentInsertionMethod::ODS);
+    // Three agents cross the street before the first saving, one before the last
+    simulator.run(std::vector<std::size_t>{1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0});
+  };
+
+  SUBCASE("SQL") {
+    auto const dbPath = makeUniquePath("traffic_simulator_std_", ".db");
+    removeDatabase(dbPath);
+    {
+      TrafficSimulator simulator;
+      simulator.connectDataBase(dbPath.string());
+      run(simulator);
+    }
+    {
+      SQLite::Database db(dbPath.string(), SQLite::OPEN_READONLY);
+      auto const count = [&db](std::string const& where) {
+        return queryInt(db, "SELECT COUNT(*) FROM road_data WHERE " + where);
+      };
+      CHECK_GT(count("n_observations = 1"), 0);
+      CHECK_EQ(count("n_observations = 1 AND avg_speed_kph IS NULL"), 0);
+      CHECK_EQ(count("n_observations = 1 AND std_speed_kph IS NOT NULL"), 0);
+      CHECK_GT(count("n_observations > 1"), 0);
+      CHECK_EQ(count("n_observations > 1 AND std_speed_kph IS NULL"), 0);
+      CHECK_EQ(count("n_observations = 0 AND "
+                     "(avg_speed_kph IS NOT NULL OR std_speed_kph IS NOT NULL)"),
+               0);
+      // The network average keeps its standard deviation, whatever the observations
+      CHECK_GT(
+          queryInt(db, "SELECT COUNT(*) FROM avg_stats WHERE mean_speed_kph IS NOT NULL"),
+          0);
+      CHECK_EQ(queryInt(db,
+                        "SELECT COUNT(*) FROM avg_stats WHERE mean_speed_kph IS NOT NULL "
+                        "AND std_speed_kph IS NULL"),
+               0);
+    }
+    removeDatabase(dbPath);
+  }
+
+  SUBCASE("CSV") {
+    auto const outputDir = makeUniqueDirectory("traffic_simulator_std_");
+    TrafficSimulator simulator;
+    simulator.setOutputPrefix(outputDir.string());
+    run(simulator);
+
+    csv::CSVFormat format;
+    format.delimiter(';');
+    csv::CSVReader reader((outputDir / "road_data.csv").string(), format);
+    std::size_t nSingle{0}, nSeveral{0};
+    for (auto const& row : reader) {
+      auto const nObservations{row["n_observations"].get<std::size_t>()};
+      auto const stdSpeed{row["std_speed_kph"].get<std::string>()};
+      if (nObservations == 1) {
+        CHECK_FALSE(row["avg_speed_kph"].get<std::string>().empty());
+        CHECK(stdSpeed.empty());
+        ++nSingle;
+      } else if (nObservations > 1) {
+        CHECK_FALSE(stdSpeed.empty());
+        ++nSeveral;
+      }
+    }
+    CHECK_GT(nSingle, 0);
+    CHECK_GT(nSeveral, 0);
+    std::filesystem::remove_all(outputDir);
+  }
+
+  std::filesystem::remove(edgesPath);
+}

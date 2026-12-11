@@ -563,15 +563,15 @@ NB_MODULE(dsf_cpp, m) {
 
   // Bind Measurement to main module
   nb::class_<dsf::Measurement<double>>(m, "Measurement")
-      .def(nb::init<double, double, std::size_t>(),
+      .def(nb::init<double, std::optional<double>, std::size_t>(),
            nb::arg("mean"),
-           nb::arg("std"),
+           nb::arg("std").none(),
            nb::arg("n"),
            R"doc(Create a Measurement object.
 
     Args:
       mean (float): Sample mean.
-      std (float): Sample standard deviation.
+      std (float | None): Sample standard deviation, None with fewer than two samples.
       n (int): Number of samples.
 
     Returns:
@@ -582,12 +582,14 @@ NB_MODULE(dsf_cpp, m) {
 
                 Type:
                   float)doc")
-      .def_rw("std",
-              &dsf::Measurement<double>::std,
-              R"doc(Standard deviation of the measurement.
+      .def_rw(
+          "std",
+          &dsf::Measurement<double>::std,
+          R"doc(Sample standard deviation of the measurement (variance over n - 1), None
+          with fewer than two samples.
 
           Type:
-            float)doc")
+            float | None)doc")
       .def_rw("n",
               &dsf::Measurement<double>::n,
               R"doc(Number of samples used to compute the measurement.

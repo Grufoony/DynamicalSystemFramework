@@ -1987,10 +1987,12 @@ namespace dsf::mobility {
                   auto const speedMeasure = pStreet->meanSpeed<true>();
                   if (speedMeasure.is_valid) {
                     auto const speed = speedMeasure.mean * MS_TO_KMH;  // to kph
-                    auto const speed_std = speedMeasure.std * MS_TO_KMH;
+                    auto const speed_std = speedMeasure.std.value_or(0.) * MS_TO_KMH;
+                    auto const speed_var =
+                        speed_std * speed_std * (speedMeasure.n - 1) / speedMeasure.n;
                     if (dataRequest.saveAverageStats) {
                       stats.speed += speed;
-                      stats.speed2 += speed * speed + speed_std * speed_std;
+                      stats.speed2 += speed * speed + speed_var;
                       stats.travelTime += pStreet->length() / speedMeasure.mean;
                       ++stats.nValidEdges;
                     }
@@ -2012,7 +2014,9 @@ namespace dsf::mobility {
                     }
                     if (speedMeasure.is_valid) {
                       record.avgSpeed = speedMeasure.mean * MS_TO_KMH;  // to kph
-                      record.stdSpeed = speedMeasure.std * MS_TO_KMH;
+                      if (speedMeasure.std.has_value()) {
+                        record.stdSpeed = *speedMeasure.std * MS_TO_KMH;
+                      }
                       record.nObservations = speedMeasure.n;
                     }
                     record.queueLength = queueLength;
