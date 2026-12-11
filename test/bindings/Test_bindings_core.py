@@ -39,3 +39,13 @@ def test_measurement_properties_are_mutable():
     assert measurement.std == pytest.approx(1.5)
     assert measurement.n == 4
     assert measurement.is_valid is False
+
+
+def test_measurement_std_is_none_below_two_samples():
+    measurement = dsf_cpp.Measurement(12.5, None, 1)
+    assert measurement.std is None
+
+    measurement.std = 1.5
+    assert measurement.std == pytest.approx(1.5)
+    measurement.std = None
+    assert measurement.std is None

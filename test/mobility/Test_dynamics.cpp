@@ -34,7 +34,7 @@ TEST_CASE("Measurement") {
 
     Measurement<float> m(data);
     CHECK_EQ(m.mean, 49.5f);
-    CHECK_EQ(m.std, doctest::Approx(28.8661f));
+    CHECK_EQ(m.std.value(), doctest::Approx(29.0115f));
     CHECK_EQ(m.n, 100);
     CHECK(m.is_valid);
   }
@@ -44,7 +44,7 @@ TEST_CASE("Measurement") {
 
     Measurement<float> m(data);
     CHECK_EQ(m.mean, 49.5f);
-    CHECK_EQ(m.std, doctest::Approx(28.8661f));
+    CHECK_EQ(m.std.value(), doctest::Approx(29.0115f));
     CHECK_EQ(m.n, 100);
     CHECK(m.is_valid);
   }
@@ -55,7 +55,7 @@ TEST_CASE("Measurement") {
 
     Measurement<float> m(data);
     CHECK_EQ(m.mean, 49.5f);
-    CHECK_EQ(m.std, doctest::Approx(28.8661f));
+    CHECK_EQ(m.std.value(), doctest::Approx(29.0115f));
     CHECK_EQ(m.n, 100);
     CHECK(m.is_valid);
   }
@@ -67,7 +67,7 @@ TEST_CASE("Measurement") {
 
     Measurement<float> m(data);
     CHECK_EQ(m.mean, 49.5f);
-    CHECK_EQ(m.std, doctest::Approx(28.8661f));
+    CHECK_EQ(m.std.value(), doctest::Approx(29.0115f));
     CHECK_EQ(m.n, 100);
     CHECK(m.is_valid);
 
@@ -75,6 +75,22 @@ TEST_CASE("Measurement") {
                              std::views::filter([](int const i) { return i < 0; }));
     CHECK_FALSE(empty.is_valid);
     CHECK_EQ(empty.n, 0);
+    CHECK_FALSE(empty.std.has_value());
+  }
+  SUBCASE("Sample standard deviation") {
+    // The variance is over n - 1: a single sample has none
+    Measurement<double> single(std::vector<double>{20.});
+    CHECK(single.is_valid);
+    CHECK_EQ(single.n, 1);
+    CHECK_EQ(single.mean, 20.);
+    CHECK_FALSE(single.std.has_value());
+
+    Measurement<double> pair(std::vector<double>{10., 20.});
+    CHECK_EQ(pair.mean, 15.);
+    CHECK_EQ(pair.std.value(), doctest::Approx(std::sqrt(50.)));
+
+    Measurement<double> equal(std::vector<double>{20., 20., 20.});
+    CHECK_EQ(equal.std.value(), 0.);
   }
 }
 
@@ -92,11 +108,11 @@ TEST_CASE("FirstOrderDynamics") {
         }
         THEN("The mean speed, density, flow and travel time are 0") {
           CHECK_EQ(dynamics.streetMeanDensity<false>().mean, 0.);
-          CHECK_EQ(dynamics.streetMeanDensity<false>().std, 0.);
+          CHECK_EQ(dynamics.streetMeanDensity<false>().std.value(), 0.);
           CHECK_EQ(dynamics.streetMeanFlow().mean, 0.);
-          CHECK_EQ(dynamics.streetMeanFlow().std, 0.);
+          CHECK_FALSE(dynamics.streetMeanFlow().std.has_value());
           CHECK_EQ(dynamics.meanTravelTime().mean, 0.);
-          CHECK_EQ(dynamics.meanTravelTime().std, 0.);
+          CHECK_FALSE(dynamics.meanTravelTime().std.has_value());
         }
       }
       WHEN("We transform a node into a traffic light and create the dynamics") {
@@ -2306,7 +2322,8 @@ TEST_CASE("FirstOrderDynamics") {
           auto const& distance{dynamics.meanTravelDistance()};
           // Streets 0, 1 and its destination street 2, at whose end it arrives
           CHECK_EQ(distance.mean, 5.);
-          CHECK_EQ(distance.std, doctest::Approx(0.));
+          // A single agent: no standard deviation
+          CHECK_FALSE(distance.std.has_value());
           CHECK_EQ(dynamics.nAgents(), 0);
         }
         THEN("The travel speed is the travelled distance over the travel time") {
@@ -2461,10 +2478,10 @@ TEST_CASE("FirstOrderDynamics") {
           // Streets 0 (1 s), 1 (2 s) and the destination street 2 (2 s), plus one step to
           // enter the origin street
           CHECK_EQ(time.mean, 6.);
-          CHECK_EQ(time.std, doctest::Approx(0.));
+          CHECK_EQ(time.std.value(), doctest::Approx(0.));
           // Streets 0, 1 and the destination street 2, at whose end they arrive
           CHECK_EQ(distance.mean, 65.);
-          CHECK_EQ(distance.std, doctest::Approx(0.));
+          CHECK_EQ(distance.std.value(), doctest::Approx(0.));
         }
       }
       WHEN("Three agents are added at once on the same origin street") {
@@ -3194,6 +3211,33 @@ TEST_CASE("SpeedFunction::CONSTANT") {
           // enough for a density-dependent speed function to behave differently
           CHECK_FALSE(speeds(dynamics, 0).empty());
           CHECK(dynamics.graph().edge(0).density<true>() > 0.);
+        }
+      }
+    }
+    GIVEN("A dynamics object using the constant speed function and path randomness") {
+      constexpr double sigma{0.5};
+      FirstOrderDynamics dynamics{makeNetwork(), 42};
+      dynamics.setSpeedFunction(dsf::SpeedFunction::CONSTANT);
+      dynamics.setPathRandomness(sigma);
+      WHEN("We evolve the dynamics until the streets are loaded") {
+        load(dynamics);
+        THEN("Every moving agent travels at the speed limit over its own noise") {
+          std::vector<double> factors;
+          for (Id streetId{0}; streetId < 2; ++streetId) {
+            auto const& street{dynamics.graph().edge(streetId)};
+            for (auto const& pAgent : street.movingAgents()) {
+              // The noise the agent perceives on the street cost when it plans
+              auto const noise{Router::noise(
+                  42 + 0x9E3779B97F4A7C15ULL * pAgent->id(), streetId, sigma)};
+              CHECK_EQ(pAgent->speed(), doctest::Approx(street.maxSpeed() / noise));
+              factors.push_back(pAgent->speed() / street.maxSpeed());
+            }
+          }
+          // Agents do not share their noise, and some of them exceed the speed limit
+          REQUIRE(factors.size() > 2);
+          auto const [slowest, fastest] = std::ranges::minmax(factors);
+          CHECK(slowest < 1.);
+          CHECK(fastest > 1.);
         }
       }
     }

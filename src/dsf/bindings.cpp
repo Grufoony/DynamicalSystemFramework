@@ -563,15 +563,15 @@ NB_MODULE(dsf_cpp, m) {
 
   // Bind Measurement to main module
   nb::class_<dsf::Measurement<double>>(m, "Measurement")
-      .def(nb::init<double, double, std::size_t>(),
+      .def(nb::init<double, std::optional<double>, std::size_t>(),
            nb::arg("mean"),
-           nb::arg("std"),
+           nb::arg("std").none(),
            nb::arg("n"),
            R"doc(Create a Measurement object.
 
     Args:
       mean (float): Sample mean.
-      std (float): Sample standard deviation.
+      std (float | None): Sample standard deviation, None with fewer than two samples.
       n (int): Number of samples.
 
     Returns:
@@ -582,12 +582,14 @@ NB_MODULE(dsf_cpp, m) {
 
                 Type:
                   float)doc")
-      .def_rw("std",
-              &dsf::Measurement<double>::std,
-              R"doc(Standard deviation of the measurement.
+      .def_rw(
+          "std",
+          &dsf::Measurement<double>::std,
+          R"doc(Sample standard deviation of the measurement (variance over n - 1), None
+          with fewer than two samples.
 
           Type:
-            float)doc")
+            float | None)doc")
       .def_rw("n",
               &dsf::Measurement<double>::n,
               R"doc(Number of samples used to compute the measurement.
@@ -1615,6 +1617,11 @@ Returns:
     MATSim's routing randomness. The noise depends only on the agent and the street, so it
     is the same at every re-plan: agents with the same trip spread over more routes,
     whatever the weight (see setEdgeWeight).
+
+    The agent also drives the street with its travel time multiplied by that noise, i.e. at
+    the speed given by the speed function over it, random agents included. The mean travel
+    time of a street is kept, its mean speed is not, and an agent may drive faster than the
+    speed limit.
 
     Args:
       sigma (float): The spread of the noise, 0 (default) to plan without noise. Values

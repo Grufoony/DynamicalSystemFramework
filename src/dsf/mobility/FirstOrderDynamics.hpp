@@ -221,6 +221,9 @@ namespace dsf::mobility {
     /// @brief Get the key identifying an agent's noise on the street costs (see
     ///   setPathRandomness)
     std::uint64_t m_agentKey(Agent const& agent) const noexcept;
+    /// @brief Get the speed of an agent entering a street: the speed function of the
+    ///   street, over the agent's noise on that street (see setPathRandomness)
+    double m_agentSpeed(Agent const& agent, Street const& street) const;
     /// @brief Plan the route of a non-random agent from a street to its destination
     /// @param agent The agent
     /// @param fromStreetId The street the route starts with
@@ -476,7 +479,10 @@ namespace dsf::mobility {
     /// @details Each agent perceives each street cost multiplied by its own log-normal noise
     ///   of mean 1, exp(sigma · Z - sigma² / 2) (see Router::noise), the same at every
     ///   re-plan: agents with the same trip spread over more routes, whatever the weight.
-    ///   Values between 0.1 and 0.5 are sensible
+    ///   The agent also drives the street with its travel time multiplied by that noise,
+    ///   i.e. at the speed given by the speed function over it, random agents included: the
+    ///   mean travel time of a street is kept, its mean speed is not, and an agent may
+    ///   drive faster than the speed limit. Values between 0.1 and 0.5 are sensible
     /// @throws std::invalid_argument if sigma is negative
     inline void setPathRandomness(double const sigma) {
       m_router.setPathRandomness(sigma);

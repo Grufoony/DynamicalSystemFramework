@@ -1412,9 +1412,12 @@ namespace dsf::mobility {
       insertStmt.bind(4, record.density);
       if (record.avgSpeed.has_value()) {
         insertStmt.bind(5, record.avgSpeed.value());
-        insertStmt.bind(6, record.stdSpeed.value());
       } else {
         insertStmt.bind(5);
+      }
+      if (record.stdSpeed.has_value()) {
+        insertStmt.bind(6, record.stdSpeed.value());
+      } else {
         insertStmt.bind(6);
       }
       insertStmt.bind(7, static_cast<std::int64_t>(record.nObservations.value_or(0)));
