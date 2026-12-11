@@ -1,7 +1,7 @@
+import dsf_cpp
 import pytest
 
 import dsf
-import dsf_cpp
 from dsf import logging
 
 

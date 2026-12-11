@@ -175,3 +175,7 @@ repair-wheel-command = "delvewheel repair --add-path C:/vcpkg/installed/x64-wind
 
 [tool.cibuildwheel.windows.environment]
 CMAKE_ARGS = "-DDSF_COMPATIBILITY_BUILD=ON -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DVCPKG_APPLOCAL_DEPS=OFF"
+
+[tool.ruff.lint.isort]
+# The stubs an editable install writes in src/dsf_cpp would make it first-party there only
+known-third-party = ["dsf_cpp"]
