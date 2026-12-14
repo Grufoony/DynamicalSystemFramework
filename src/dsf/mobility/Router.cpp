@@ -125,6 +125,12 @@ namespace dsf::mobility {
     }
     m_sigma = sigma;
   }
+  void Router::setMinStreetGrain(std::size_t const grain) {
+    if (grain == 0) {
+      throw std::invalid_argument("The fewest streets in a task must be positive");
+    }
+    m_minStreetGrain = grain;
+  }
   double Router::noise(std::uint64_t const agentKey,
                        Id const streetId,
                        double const sigma) {
@@ -306,7 +312,7 @@ namespace dsf::mobility {
     auto const nStreets{m_streetIds.size()};
     m_current.weights.resize(nStreets);
     if (!m_bHeuristic) {
-      tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nStreets),
+      tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nStreets, m_minStreetGrain),
                         [&](tbb::blocked_range<std::size_t> const& range) {
                           for (auto i{range.begin()}; i != range.end(); ++i) {
                             m_current.weights[i] = m_edgeWeight(*m_streets[i]);
@@ -317,7 +323,7 @@ namespace dsf::mobility {
     }
     // Take the snapshot and calibrate the heuristic in the same pass
     auto const factor{tbb::parallel_reduce(
-        tbb::blocked_range<std::size_t>(0, nStreets),
+        tbb::blocked_range<std::size_t>(0, nStreets, m_minStreetGrain),
         std::numeric_limits<double>::infinity(),
         [&](tbb::blocked_range<std::size_t> const& range, double minFactor) {
           for (auto i{range.begin()}; i != range.end(); ++i) {

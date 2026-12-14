@@ -54,6 +54,16 @@ def test_dynamics_edge_weight_and_route_algorithm(dynamics):
     dynamics.setPathRandomness(sigma=0.0)
     with pytest.raises(ValueError):
         dynamics.setPathRandomness(-0.1)
+    dynamics.setMinNodesPerThread(64)
+    dynamics.setMinNodeGrain(grain=16)
+    dynamics.setMinStreetGrain(grain=64)
+    for setter in (
+        dynamics.setMinNodesPerThread,
+        dynamics.setMinNodeGrain,
+        dynamics.setMinStreetGrain,
+    ):
+        with pytest.raises(ValueError):
+            setter(0)
     dynamics.setRouteAlgorithm(mobility.RouteAlgorithm.DIJKSTRA)
     dynamics.setRouteAlgorithm(mobility.RouteAlgorithm.ASTAR)
     dynamics.setDestinations([1])

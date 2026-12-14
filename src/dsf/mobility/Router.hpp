@@ -90,6 +90,13 @@ namespace dsf::mobility {
     void setPathRandomness(double sigma);
     /// @brief Get the path randomness (see setPathRandomness)
     inline double pathRandomness() const noexcept { return m_sigma; }
+    /// @brief Set the fewest streets in a task when updating the weights
+    /// @param grain The fewest streets (default 1024): a lower value splits the update of
+    ///   the weights (see updateCurrentWeights) in more, smaller parallel tasks
+    /// @throws std::invalid_argument if grain is zero
+    void setMinStreetGrain(std::size_t grain);
+    /// @brief Get the fewest streets in a task when updating the weights
+    inline std::size_t minStreetGrain() const noexcept { return m_minStreetGrain; }
     /// @brief Get the noise an agent perceives on a street cost
     /// @param agentKey A key identifying the agent
     /// @param streetId The street id
@@ -219,6 +226,7 @@ namespace dsf::mobility {
     RouteAlgorithm m_algorithm{RouteAlgorithm::ASTAR};
     double m_distanceCost{0.};
     double m_sigma{0.};
+    std::size_t m_minStreetGrain{1024};
     bool m_bHeuristic{false};
     mutable tbb::enumerable_thread_specific<SearchBuffers> m_buffers;
 

@@ -178,6 +178,70 @@ TEST_CASE("FirstOrderDynamics") {
       }
     }
   }
+  SUBCASE("Parallelism thresholds of the time step") {
+    GIVEN("A dynamics object") {
+      FirstOrderDynamics dynamics{std::move(defaultNetwork), 69};
+      THEN("The thresholds have their default values") {
+        CHECK_EQ(dynamics.minNodesPerThread(), 1024UL);
+        CHECK_EQ(dynamics.minNodeGrain(), 128UL);
+        CHECK_EQ(dynamics.router().minStreetGrain(), 1024UL);
+      }
+      WHEN("We set the thresholds") {
+        dynamics.setMinNodesPerThread(60);
+        dynamics.setMinNodeGrain(16);
+        dynamics.setMinStreetGrain(32);
+        THEN("They are stored") {
+          CHECK_EQ(dynamics.minNodesPerThread(), 60UL);
+          CHECK_EQ(dynamics.minNodeGrain(), 16UL);
+          CHECK_EQ(dynamics.router().minStreetGrain(), 32UL);
+        }
+      }
+      WHEN("We set a threshold to zero") {
+        THEN("An exception is thrown and the threshold is kept") {
+          CHECK_THROWS_AS(dynamics.setMinNodesPerThread(0), std::invalid_argument);
+          CHECK_THROWS_AS(dynamics.setMinNodeGrain(0), std::invalid_argument);
+          CHECK_THROWS_AS(dynamics.setMinStreetGrain(0), std::invalid_argument);
+          CHECK_EQ(dynamics.minNodesPerThread(), 1024UL);
+          CHECK_EQ(dynamics.minNodeGrain(), 128UL);
+          CHECK_EQ(dynamics.router().minStreetGrain(), 1024UL);
+        }
+      }
+      WHEN("The thresholds let the time step of a small network use two threads") {
+        dynamics.setConcurrency(2);
+        // First with the default thresholds, i.e. on one thread: the arena is then resized
+        dynamics.evolve();
+        dynamics.setMinNodesPerThread(1);
+        dynamics.setMinNodeGrain(1);
+        dynamics.setMinStreetGrain(1);
+        dynamics.addAgents(200, AgentInsertionMethod::RANDOM);
+        THEN("The average stats are those of the streets, whichever thread saw them") {
+          StepDataRequest const request{.saveAverageStats = true, .saveStreetData = true};
+          auto const nEdges{static_cast<double>(dynamics.graph().nEdges())};
+          auto maxDensity{0.};
+          for (auto i{0}; i < 50; ++i) {
+            auto const stepData{dynamics.evolve(request)};
+            REQUIRE(stepData.averageStats.has_value());
+            REQUIRE(stepData.streetData.has_value());
+            auto density{0.}, queue{0.};
+            std::size_t nValidEdges{0};
+            for (auto const& [streetId, record] : *stepData.streetData) {
+              density += record.density;
+              queue += record.queueLength;
+              nValidEdges += record.avgSpeed.has_value() ? 1 : 0;
+            }
+            CHECK_EQ(stepData.averageStats->meanDensity,
+                     doctest::Approx(density / nEdges));
+            CHECK_EQ(stepData.averageStats->meanQueueLength,
+                     doctest::Approx(queue / nEdges));
+            CHECK_EQ(stepData.averageStats->nValidEdges, nValidEdges);
+            maxDensity = std::max(maxDensity, stepData.averageStats->meanDensity);
+          }
+          // Make sure there were agents on the streets
+          CHECK_GT(maxDensity, 0.);
+        }
+      }
+    }
+  }
   SUBCASE("setDestinations") {
     GIVEN("A dynamics object and a destination node") {
       FirstOrderDynamics dynamics{std::move(defaultNetwork), 69};

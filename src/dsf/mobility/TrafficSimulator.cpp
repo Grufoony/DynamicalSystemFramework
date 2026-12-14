@@ -737,6 +737,18 @@ namespace dsf::mobility {
       if (!dynamicsConfig["max_concurrency"].error()) {
         m_dynamics->setConcurrency(dynamicsConfig["max_concurrency"].get_int64().value());
       }
+      if (!dynamicsConfig["min_nodes_per_thread"].error()) {
+        m_dynamics->setMinNodesPerThread(
+            dynamicsConfig["min_nodes_per_thread"].get_uint64().value());
+      }
+      if (!dynamicsConfig["min_node_grain"].error()) {
+        m_dynamics->setMinNodeGrain(
+            dynamicsConfig["min_node_grain"].get_uint64().value());
+      }
+      if (!dynamicsConfig["min_street_grain"].error()) {
+        m_dynamics->setMinStreetGrain(
+            dynamicsConfig["min_street_grain"].get_uint64().value());
+      }
       if (!dynamicsConfig["allow_uturns"].error()) {
         // before any transition matrix: it decides how the matrix's U-turn entries are read
         m_dynamics->setAllowRandomUTurns(

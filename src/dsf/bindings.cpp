@@ -1273,6 +1273,46 @@ NB_MODULE(dsf_cpp, m) {
 
       Returns:
         None)doc")
+      .def("setMinNodesPerThread",
+           &dsf::mobility::FirstOrderDynamics::setMinNodesPerThread,
+           nb::arg("nNodes"),
+           R"doc(Set the fewest nodes per thread of the time step.
+
+      The time step runs on one thread every nNodes nodes of the network, at least
+      one and at most the concurrency. A lower value puts more threads on a small
+      network. In a JSON config: dynamics.min_nodes_per_thread.
+
+      Args:
+        nNodes (int): The fewest nodes per thread (default 1024). Must be positive.
+
+      Returns:
+        None)doc")
+      .def("setMinNodeGrain",
+           &dsf::mobility::FirstOrderDynamics::setMinNodeGrain,
+           nb::arg("grain"),
+           R"doc(Set the fewest nodes in a parallel task of the time step.
+
+      A lower value splits the street and node loops of the time step in more,
+      smaller tasks. In a JSON config: dynamics.min_node_grain.
+
+      Args:
+        grain (int): The fewest nodes in a task (default 128). Must be positive.
+
+      Returns:
+        None)doc")
+      .def(
+          "setMinStreetGrain",
+          &dsf::mobility::FirstOrderDynamics::setMinStreetGrain,
+          nb::arg("grain"),
+          R"doc(Set the fewest streets in a parallel task when updating the routing weights.
+
+      In a JSON config: dynamics.min_street_grain.
+
+      Args:
+        grain (int): The fewest streets in a task (default 1024). Must be positive.
+
+      Returns:
+        None)doc")
       .def("setForcePriorities",
            &dsf::mobility::FirstOrderDynamics::setForcePriorities,
            nb::arg("forcePriorities"),
