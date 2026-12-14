@@ -270,6 +270,9 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
     "route_algorithm": "DIJKSTRA",
     "seed": 42,
     "max_concurrency": 2,
+    "min_nodes_per_thread": 2,
+    "min_node_grain": 1,
+    "min_street_grain": 4,
     "allow_uturns": false,
     "mode": "EDGES",
     "agent_insertion_method": "RANDOM_ODS",
@@ -292,6 +295,9 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
   CHECK_EQ(simulator.dynamics()->destinations().size(), 1);
   CHECK_EQ(simulator.dynamics()->intelligentAgentsFraction(), 0.5);
   CHECK_FALSE(simulator.dynamics()->allowRandomUTurns());
+  CHECK_EQ(simulator.dynamics()->minNodesPerThread(), 2);
+  CHECK_EQ(simulator.dynamics()->minNodeGrain(), 1);
+  CHECK_EQ(simulator.dynamics()->router().minStreetGrain(), 4);
   CHECK_EQ(simulator.dynamics()->router().algorithm(), RouteAlgorithm::DIJKSTRA);
   CHECK_EQ(simulator.dynamics()->router().distanceCost(), 0.05);
   CHECK_EQ(simulator.dynamics()->router().pathRandomness(), 0.5);

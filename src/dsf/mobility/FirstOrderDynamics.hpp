@@ -176,6 +176,8 @@ namespace dsf::mobility {
     std::size_t m_stepArenaNodes{0};
     std::size_t m_stepArenaConcurrency{0};
     std::size_t m_stepThreads{1};
+    std::size_t m_minNodesPerThread{1024};
+    std::size_t m_minNodeGrain{128};
     std::time_t m_previousOptimizationTime{0};
 
   protected:
@@ -334,7 +336,7 @@ namespace dsf::mobility {
     ///   route to their destination are dropped (see m_dropPendingAgent).
     void m_evolveAgents();
     /// @brief Size the arena of the time step on the network and on the concurrency
-    /// @details The time step uses one thread every MIN_NODES_PER_THREAD nodes, at least one
+    /// @details The time step uses one thread every minNodesPerThread() nodes, at least one
     ///   and at most the concurrency set with setConcurrency.
     void m_ensureStepArena();
 
@@ -496,6 +498,30 @@ namespace dsf::mobility {
     /// @throws std::invalid_argument if sigma is negative
     inline void setPathRandomness(double const sigma) {
       m_router.setPathRandomness(sigma);
+    }
+    /// @brief Set the fewest nodes per thread of the time step
+    /// @param nNodes The fewest nodes (default 1024)
+    /// @details The time step runs on one thread every nNodes nodes of the network, at least
+    ///   one and at most the concurrency (see setConcurrency): a thread with little to do
+    ///   sleeps between its tasks, and runs them slower when woken. A lower value puts more
+    ///   threads on a small network.
+    /// @throws std::invalid_argument if nNodes is zero
+    void setMinNodesPerThread(std::size_t nNodes);
+    /// @brief Get the fewest nodes per thread of the time step (see setMinNodesPerThread)
+    inline std::size_t minNodesPerThread() const noexcept { return m_minNodesPerThread; }
+    /// @brief Set the fewest nodes in a parallel task of the time step
+    /// @param grain The fewest nodes (default 128): a lower value splits the street and node
+    ///   loops of the time step in more, smaller tasks
+    /// @throws std::invalid_argument if grain is zero
+    void setMinNodeGrain(std::size_t grain);
+    /// @brief Get the fewest nodes in a parallel task of the time step
+    inline std::size_t minNodeGrain() const noexcept { return m_minNodeGrain; }
+    /// @brief Set the fewest streets in a parallel task when updating the routing weights
+    /// @param grain The fewest streets (default 1024, see Router::setMinStreetGrain); read
+    ///   back with router().minStreetGrain()
+    /// @throws std::invalid_argument if grain is zero
+    inline void setMinStreetGrain(std::size_t const grain) {
+      m_router.setMinStreetGrain(grain);
     }
     /// @brief Set the algorithm the routes are planned with
     /// @param algorithm The algorithm (A* by default, see RouteAlgorithm)

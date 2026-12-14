@@ -9,13 +9,6 @@
 #include <spdlog/spdlog.h>
 
 namespace dsf::mobility {
-  namespace {
-    // Fewest nodes in a task of the street and node loops of the time step
-    constexpr std::size_t MIN_NODE_GRAIN{128};
-    // Fewest nodes per thread of the time step
-    constexpr std::size_t MIN_NODES_PER_THREAD{1024};
-  }  // namespace
-
   FirstOrderDynamics::FirstOrderDynamics(RoadNetwork&& graph,
                                          std::optional<unsigned int> seed,
                                          DynamicsMode const mode)
@@ -1086,8 +1079,7 @@ namespace dsf::mobility {
     }
     m_stepArenaNodes = nNodes;
     m_stepArenaConcurrency = concurrency;
-    m_stepThreads =
-        std::clamp<std::size_t>(nNodes / MIN_NODES_PER_THREAD, 1, concurrency);
+    m_stepThreads = std::clamp<std::size_t>(nNodes / m_minNodesPerThread, 1, concurrency);
     m_stepArena.terminate();
     m_stepArena.initialize(static_cast<int>(m_stepThreads));
     spdlog::info("The time step uses {} of {} threads for {} nodes.",
@@ -1250,9 +1242,24 @@ namespace dsf::mobility {
                                          double const distanceCost) {
     m_router.setEdgeWeight(weight, distanceCost);
     if (m_router.isBuilt()) {
-      // Validate the new cost function, e.g. a missing custom attribute, right away
+      // Validate the new cost function, e.g. a missing custom attribute, right away. Not
+      // part of the time step: it runs once, on the full arena
       this->m_taskArena.execute([this] { m_router.updateCurrentWeights(); });
     }
+  }
+  void FirstOrderDynamics::setMinNodesPerThread(std::size_t const nNodes) {
+    if (nNodes == 0) {
+      throw std::invalid_argument("The fewest nodes per thread must be positive");
+    }
+    m_minNodesPerThread = nNodes;
+    // The arena is sized again at the next time step (see m_ensureStepArena)
+    m_stepArena.terminate();
+  }
+  void FirstOrderDynamics::setMinNodeGrain(std::size_t const grain) {
+    if (grain == 0) {
+      throw std::invalid_argument("The fewest nodes in a task must be positive");
+    }
+    m_minNodeGrain = grain;
   }
   void FirstOrderDynamics::setPassageProbability(double passageProbability) {
     if (passageProbability < 0. || passageProbability > 1.) {
@@ -1970,7 +1977,7 @@ namespace dsf::mobility {
     auto const numEdges{this->graph().nEdges()};
     spdlog::debug("Init evolving streets at time {}", this->time_step());
     const auto grainSize =
-        std::max<std::size_t>(MIN_NODE_GRAIN, numNodes / (n_threads * 8));
+        std::max<std::size_t>(m_minNodeGrain, numNodes / (n_threads * 8));
     m_stepArena.execute([&] {
       tbb::parallel_for(
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
