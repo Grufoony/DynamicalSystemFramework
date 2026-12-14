@@ -26,6 +26,8 @@ namespace dsf::mobility {
     constexpr double HEURISTIC_MARGIN{1e-12};
     // The standard normal variable of the path noise is clamped to [-bound, bound]
     constexpr double NOISE_Z_BOUND{3.};
+    // Fewest streets in a task when updating the weights
+    constexpr std::size_t MIN_STREET_GRAIN{1024};
 
     // Pops the entry with the lowest f first; on ties, the deepest one (highest g), which
     // is closer to the goal, then the lowest street index, for reproducibility
@@ -306,7 +308,7 @@ namespace dsf::mobility {
     auto const nStreets{m_streetIds.size()};
     m_current.weights.resize(nStreets);
     if (!m_bHeuristic) {
-      tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nStreets),
+      tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nStreets, MIN_STREET_GRAIN),
                         [&](tbb::blocked_range<std::size_t> const& range) {
                           for (auto i{range.begin()}; i != range.end(); ++i) {
                             m_current.weights[i] = m_edgeWeight(*m_streets[i]);
@@ -317,7 +319,7 @@ namespace dsf::mobility {
     }
     // Take the snapshot and calibrate the heuristic in the same pass
     auto const factor{tbb::parallel_reduce(
-        tbb::blocked_range<std::size_t>(0, nStreets),
+        tbb::blocked_range<std::size_t>(0, nStreets, MIN_STREET_GRAIN),
         std::numeric_limits<double>::infinity(),
         [&](tbb::blocked_range<std::size_t> const& range, double minFactor) {
           for (auto i{range.begin()}; i != range.end(); ++i) {

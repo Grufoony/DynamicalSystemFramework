@@ -9,6 +9,13 @@
 #include <spdlog/spdlog.h>
 
 namespace dsf::mobility {
+  namespace {
+    // Fewest nodes in a task of the street and node loops of the time step
+    constexpr std::size_t MIN_NODE_GRAIN{128};
+    // Fewest nodes per thread of the time step
+    constexpr std::size_t MIN_NODES_PER_THREAD{1024};
+  }  // namespace
+
   FirstOrderDynamics::FirstOrderDynamics(RoadNetwork&& graph,
                                          std::optional<unsigned int> seed,
                                          DynamicsMode const mode)
@@ -1070,6 +1077,24 @@ namespace dsf::mobility {
       flowAccumulator.consume();
     }
   }
+  void FirstOrderDynamics::m_ensureStepArena() {
+    auto const nNodes{m_nodePointers.size()};
+    auto const concurrency{std::max<std::size_t>(1, this->concurrency())};
+    if (m_stepArena.is_active() && nNodes == m_stepArenaNodes &&
+        concurrency == m_stepArenaConcurrency) {
+      return;
+    }
+    m_stepArenaNodes = nNodes;
+    m_stepArenaConcurrency = concurrency;
+    m_stepThreads =
+        std::clamp<std::size_t>(nNodes / MIN_NODES_PER_THREAD, 1, concurrency);
+    m_stepArena.terminate();
+    m_stepArena.initialize(static_cast<int>(m_stepThreads));
+    spdlog::info("The time step uses {} of {} threads for {} nodes.",
+                 m_stepThreads,
+                 concurrency,
+                 nNodes);
+  }
   void FirstOrderDynamics::m_evolveAgents() {
     if (m_agents.empty()) {
       spdlog::trace("No agents to process.");
@@ -1145,9 +1170,10 @@ namespace dsf::mobility {
         agentsToRoute.push_back(i);
       }
     }
-    // 2. Plan the routes of the departing agents: each search is independent
+    // 2. Plan the routes of the departing agents: each search is independent, and long
+    // enough to be a task of its own
     if (!agentsToRoute.empty()) {
-      this->m_taskArena.execute([&] {
+      m_stepArena.execute([&] {
         tbb::parallel_for(tbb::blocked_range<std::size_t>(0, agentsToRoute.size()),
                           [&](tbb::blocked_range<std::size_t> const& range) {
                             for (auto i{range.begin()}; i != range.end(); ++i) {
@@ -1923,7 +1949,8 @@ namespace dsf::mobility {
     m_ensureRouter();
     StepDataResult stepData;
     stepData.timeStep = this->time_step();
-    auto const n_threads{std::max<std::size_t>(1, this->concurrency())};
+    m_ensureStepArena();
+    auto const n_threads{m_stepThreads};
     // Sums for the average stats, accumulated per thread and merged after the parallel loop
     struct StepStats {
       double speed{0.}, speed2{0.}, travelTime{0.}, density{0.}, density2{0.}, queue{0.};
@@ -1942,8 +1969,9 @@ namespace dsf::mobility {
     auto const numNodes{m_nodePointers.size()};
     auto const numEdges{this->graph().nEdges()};
     spdlog::debug("Init evolving streets at time {}", this->time_step());
-    const auto grainSize = std::max<std::size_t>(1, numNodes / (n_threads * 8));
-    this->m_taskArena.execute([&] {
+    const auto grainSize =
+        std::max<std::size_t>(MIN_NODE_GRAIN, numNodes / (n_threads * 8));
+    m_stepArena.execute([&] {
       tbb::parallel_for(
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
           [&](const tbb::blocked_range<std::size_t>& range) {
@@ -2039,7 +2067,7 @@ namespace dsf::mobility {
     }
     spdlog::debug("Init evolving nodes at time {}", this->time_step());
     // Move transport capacity agents from each node
-    this->m_taskArena.execute([&] {
+    m_stepArena.execute([&] {
       tbb::parallel_for(
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
           [&](const tbb::blocked_range<std::size_t>& range) {
@@ -2056,7 +2084,7 @@ namespace dsf::mobility {
     });
     if (m_bIntelligentAgents) {
       // The traffic the intelligent agents plan on: no street changes until the next step
-      this->m_taskArena.execute([this] { m_router.updateCurrentWeights(); });
+      m_stepArena.execute([this] { m_router.updateCurrentWeights(); });
     }
     spdlog::debug("Init evolving agents at time {}", this->time_step());
     this->m_evolveAgents();
@@ -2076,15 +2104,15 @@ namespace dsf::mobility {
       }
 
       if (dataRequest.saveAverageStats) {
-        auto const totals = localStats.combine([](StepStats a, StepStats const& b) {
-          a.speed += b.speed;
-          a.speed2 += b.speed2;
-          a.travelTime += b.travelTime;
-          a.density += b.density;
-          a.density2 += b.density2;
-          a.queue += b.queue;
-          a.nValidEdges += b.nValidEdges;
-          return a;
+        StepStats totals;
+        localStats.combine_each([&totals](StepStats const& stats) {
+          totals.speed += stats.speed;
+          totals.speed2 += stats.speed2;
+          totals.travelTime += stats.travelTime;
+          totals.density += stats.density;
+          totals.density2 += stats.density2;
+          totals.queue += stats.queue;
+          totals.nValidEdges += stats.nValidEdges;
         });
         AverageStatsRecord averageStats;
         averageStats.nValidEdges = totals.nValidEdges;

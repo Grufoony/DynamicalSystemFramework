@@ -170,6 +170,12 @@ namespace dsf::mobility {
         m_queuesAtTrafficLights;
     tbb::concurrent_vector<TravelRecord> m_travelDTs;
     tbb::concurrent_vector<std::unique_ptr<Agent>> m_agentsToReinsert;
+    // Arena of the time step. It has no more threads than the network can keep busy: a
+    // thread with little to do sleeps between its tasks, and runs them slower when woken
+    tbb::task_arena m_stepArena;
+    std::size_t m_stepArenaNodes{0};
+    std::size_t m_stepArenaConcurrency{0};
+    std::size_t m_stepThreads{1};
     std::time_t m_previousOptimizationTime{0};
 
   protected:
@@ -327,6 +333,10 @@ namespace dsf::mobility {
     ///   in parallel, and the agents enter their source node in order. Agents without a
     ///   route to their destination are dropped (see m_dropPendingAgent).
     void m_evolveAgents();
+    /// @brief Size the arena of the time step on the network and on the concurrency
+    /// @details The time step uses one thread every MIN_NODES_PER_THREAD nodes, at least one
+    ///   and at most the concurrency set with setConcurrency.
+    void m_ensureStepArena();
 
     void m_trafficlightSingleTailOptimizer(double const beta,
                                            std::optional<std::ofstream>& logStream);
