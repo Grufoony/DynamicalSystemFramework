@@ -146,7 +146,7 @@ jobs:
         if: github.event_name == 'pull_request'
         # The token is read-only on PRs from forks: the job summary still has the report
         continue-on-error: true
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           header: benchmark
           path: report.md
