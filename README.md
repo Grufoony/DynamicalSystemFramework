@@ -7,8 +7,8 @@
 [![Standard](https://img.shields.io/badge/C%2B%2B-20/23-blue.svg)](https://en.wikipedia.org/wiki/C%2B%2B#Standardization)
 [![TBB](https://img.shields.io/badge/TBB-2023.2.0-blue.svg)](https://github.com/uxlfoundation/oneTBB)
 [![SPDLOG](https://img.shields.io/badge/spdlog-1.17.0-blue.svg)](https://github.com/gabime/spdlog)
-[![CSV](https://img.shields.io/badge/csv_parser-5.8.0-blue.svg)](https://github.com/vincentlaucsb/csv-parser)
-[![JSON](https://img.shields.io/badge/simdjson-5.4.0-blue.svg)](https://github.com/simdjson/simdjson)
+[![CSV](https://img.shields.io/badge/csv_parser-5.10.0-blue.svg)](https://github.com/vincentlaucsb/csv-parser)
+[![JSON](https://img.shields.io/badge/simdjson-5.4.1-blue.svg)](https://github.com/simdjson/simdjson)
 [![SQLite](https://img.shields.io/badge/SQLiteCpp-3.4.0-blue.svg)](https://github.com/SRombauts/SQLiteCpp)
 
 The aim of this project is to rework the original [Traffic Flow Dynamics Model](https://github.com/Grufoony/TrafficFlowDynamicsModel).
@@ -31,6 +31,7 @@ The library is available on `PyPI`:
 ```shell
 pip install dsf-suite
 ```
+The wheels bundle `tbb`, so nothing else has to be installed. Where no wheel is available, `pip` builds the package from source, which needs the [requirements](#requirements) below.
 
 To check the installation you can simply run:
 ```python
