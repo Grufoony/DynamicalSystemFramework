@@ -271,6 +271,15 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
     "seed": 42,
     "max_concurrency": 2,
     "min_nodes_per_thread": 2,
+    "adaptive_step_threads": true,
+    "step_thread_tuning": {
+      "warmup_steps": 4,
+      "min_window_steps": 32,
+      "max_window_steps": 64,
+      "min_window_seconds": 0.01,
+      "up_margin": 0.1,
+      "max_pause": 8
+    },
     "min_node_grain": 1,
     "min_street_grain": 4,
     "allow_uturns": false,
@@ -296,6 +305,19 @@ TEST_CASE("TrafficSimulator JSON config - all options") {
   CHECK_EQ(simulator.dynamics()->intelligentAgentsFraction(), 0.5);
   CHECK_FALSE(simulator.dynamics()->allowRandomUTurns());
   CHECK_EQ(simulator.dynamics()->minNodesPerThread(), 2);
+  CHECK(simulator.dynamics()->adaptiveStepThreads());
+  {
+    auto const& tuning{simulator.dynamics()->stepThreadTuning()};
+    CHECK_EQ(tuning.warmupSteps, 4UL);
+    CHECK_EQ(tuning.minWindowSteps, 32UL);
+    CHECK_EQ(tuning.maxWindowSteps, 64UL);
+    CHECK_EQ(tuning.minWindowSeconds, 0.01);
+    CHECK_EQ(tuning.tuner.upMargin, 0.1);
+    CHECK_EQ(tuning.tuner.maxPause, 8U);
+    // The keys left out keep their default
+    CHECK_EQ(tuning.tuner.downMargin, 0.);
+    CHECK_EQ(tuning.tuner.loadChange, 0.25);
+  }
   CHECK_EQ(simulator.dynamics()->minNodeGrain(), 1);
   CHECK_EQ(simulator.dynamics()->router().minStreetGrain(), 4);
   CHECK_EQ(simulator.dynamics()->router().algorithm(), RouteAlgorithm::DIJKSTRA);

@@ -56,6 +56,40 @@ def test_dynamics_edge_weight_and_route_algorithm(dynamics):
         dynamics.setPathRandomness(-0.1)
     dynamics.setMinNodesPerThread(64)
     dynamics.setMinNodeGrain(grain=16)
+    assert not dynamics.adaptiveStepThreads()
+    dynamics.setAdaptiveStepThreads(True)
+    assert dynamics.adaptiveStepThreads()
+    dynamics.setAdaptiveStepThreads(bAdaptive=False)
+    assert dynamics.stepThreadTuning() == {
+        "warmupSteps": 16,
+        "minWindowSteps": 128,
+        "maxWindowSteps": 512,
+        "minWindowSeconds": 0.05,
+        "upMargin": 0.03,
+        "downMargin": 0.0,
+        "loadChange": 0.25,
+        "maxPause": 16,
+    }
+    # Only the arguments given change
+    dynamics.setStepThreadTuning(minWindowSteps=64, upMargin=0.1)
+    tuning = dynamics.stepThreadTuning()
+    assert tuning["minWindowSteps"] == 64
+    assert tuning["upMargin"] == 0.1
+    assert tuning["maxWindowSteps"] == 512
+    assert tuning["maxPause"] == 16
+    for invalid in (
+        {"minWindowSteps": 0},
+        {"maxWindowSteps": 63},
+        {"minWindowSeconds": -1.0},
+        {"upMargin": 1.0},
+        {"downMargin": -0.1},
+        {"loadChange": 0.0},
+        {"maxPause": 0},
+    ):
+        with pytest.raises(ValueError):
+            dynamics.setStepThreadTuning(**invalid)
+    assert dynamics.stepThreadTuning() == tuning
+    assert dynamics.stepThreads() == 1
     dynamics.setMinStreetGrain(grain=64)
     for setter in (
         dynamics.setMinNodesPerThread,

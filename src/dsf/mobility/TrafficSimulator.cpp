@@ -741,6 +741,43 @@ namespace dsf::mobility {
         m_dynamics->setMinNodesPerThread(
             dynamicsConfig["min_nodes_per_thread"].get_uint64().value());
       }
+      if (!dynamicsConfig["adaptive_step_threads"].error()) {
+        m_dynamics->setAdaptiveStepThreads(
+            dynamicsConfig["adaptive_step_threads"].get_bool().value());
+      }
+      if (auto tuningConfig = dynamicsConfig["step_thread_tuning"];
+          !tuningConfig.error()) {
+        // Only the keys given change: the others keep their value
+        auto tuning{m_dynamics->stepThreadTuning()};
+        if (!tuningConfig["warmup_steps"].error()) {
+          tuning.warmupSteps = tuningConfig["warmup_steps"].get_uint64().value();
+        }
+        if (!tuningConfig["min_window_steps"].error()) {
+          tuning.minWindowSteps = tuningConfig["min_window_steps"].get_uint64().value();
+        }
+        if (!tuningConfig["max_window_steps"].error()) {
+          tuning.maxWindowSteps = tuningConfig["max_window_steps"].get_uint64().value();
+        }
+        if (!tuningConfig["min_window_seconds"].error()) {
+          tuning.minWindowSeconds =
+              tuningConfig["min_window_seconds"].get_double().value();
+        }
+        if (!tuningConfig["up_margin"].error()) {
+          tuning.tuner.upMargin = tuningConfig["up_margin"].get_double().value();
+        }
+        if (!tuningConfig["down_margin"].error()) {
+          tuning.tuner.downMargin = tuningConfig["down_margin"].get_double().value();
+        }
+        if (!tuningConfig["load_change"].error()) {
+          tuning.tuner.loadChange = tuningConfig["load_change"].get_double().value();
+        }
+        if (!tuningConfig["max_pause"].error()) {
+          tuning.tuner.maxPause = static_cast<std::uint32_t>(
+              std::min<std::uint64_t>(tuningConfig["max_pause"].get_uint64().value(),
+                                      std::numeric_limits<std::uint32_t>::max()));
+        }
+        m_dynamics->setStepThreadTuning(tuning);
+      }
       if (!dynamicsConfig["min_node_grain"].error()) {
         m_dynamics->setMinNodeGrain(
             dynamicsConfig["min_node_grain"].get_uint64().value());

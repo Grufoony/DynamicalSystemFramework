@@ -38,6 +38,7 @@
 #include "Agent.hpp"
 #include "RoadNetwork.hpp"
 #include "Router.hpp"
+#include "../utility/ThreadTuner.hpp"
 #include "../utility/Typedef.hpp"
 
 namespace dsf::mobility {
@@ -122,6 +123,39 @@ namespace dsf::mobility {
     bool saveAgentData{false};
     bool saveTurnCounts{false};
   };
+  /// @brief The parameters of the adaptive threads of the time step
+  /// @details A window is the series of time steps run on one number of threads before the
+  ///   tuner is asked again. Its first warmupSteps time steps are left out, while the
+  ///   threads of a new count get going. Then it measures at least minWindowSteps time
+  ///   steps, and goes on up to maxWindowSteps of them until they add up to
+  ///   minWindowSeconds: short windows follow the traffic of the rush hours, when a time
+  ///   step is long, and the very short time steps of an empty network are not timed over a
+  ///   few milliseconds.
+  struct StepThreadTuning {
+    /// @brief The time steps left out at the start of a window
+    std::size_t warmupSteps{16};
+    /// @brief The fewest time steps measured in a window, at least one
+    std::size_t minWindowSteps{128};
+    /// @brief The most time steps measured in a window, at least minWindowSteps
+    std::size_t maxWindowSteps{512};
+    /// @brief The seconds a window measures, unless maxWindowSteps come first; not negative
+    double minWindowSeconds{0.05};
+    /// @brief The gains a number of threads needs to be kept, and how often others are tried
+    ThreadTuner::Parameters tuner{};
+  };
+  // The threads of the time step of a FirstOrderDynamics
+  struct StepThreads {
+    std::size_t arenaNodes{0};  // What the arena was sized on, with arenaConcurrency
+    std::size_t arenaConcurrency{0};
+    std::size_t count{1};
+    std::size_t minNodesPerThread{1024};
+    std::size_t minNodeGrain{128};
+    bool bAdaptive{false};
+    StepThreadTuning tuning;
+    ThreadTuner tuner;
+    std::size_t windowSteps{0};  // Of the window in progress, with windowSeconds
+    double windowSeconds{0.};
+  };
   struct StepDataResult {
     std::time_t timeStep{0};
     std::optional<tbb::concurrent_map<Id, StreetDataRecord>> streetData;
@@ -173,11 +207,8 @@ namespace dsf::mobility {
     // Arena of the time step. It has no more threads than the network can keep busy: a
     // thread with little to do sleeps between its tasks, and runs them slower when woken
     tbb::task_arena m_stepArena;
-    std::size_t m_stepArenaNodes{0};
-    std::size_t m_stepArenaConcurrency{0};
-    std::size_t m_stepThreads{1};
-    std::size_t m_minNodesPerThread{1024};
-    std::size_t m_minNodeGrain{128};
+    // The threads of the time step: how many, what decides it, and the adaptive choice
+    StepThreads m_stepThreads;
     std::time_t m_previousOptimizationTime{0};
 
   protected:
@@ -339,6 +370,11 @@ namespace dsf::mobility {
     /// @details The time step uses one thread every minNodesPerThread() nodes, at least one
     ///   and at most the concurrency set with setConcurrency.
     void m_ensureStepArena();
+    /// @brief Give the time step this many threads
+    void m_resizeStepArena(std::size_t nThreads);
+    /// @brief Count a time step of the given duration in the current window, and at the end
+    ///   of the window let the tuner choose the threads of the next one
+    void m_tuneStepThreads(double stepSeconds);
 
     void m_trafficlightSingleTailOptimizer(double const beta,
                                            std::optional<std::ofstream>& logStream);
@@ -504,18 +540,53 @@ namespace dsf::mobility {
     /// @details The time step runs on one thread every nNodes nodes of the network, at least
     ///   one and at most the concurrency (see setConcurrency): a thread with little to do
     ///   sleeps between its tasks, and runs them slower when woken. A lower value puts more
-    ///   threads on a small network.
+    ///   threads on a small network. With the adaptive threads (see setAdaptiveStepThreads)
+    ///   this is the number of threads the time step starts from: it then goes up to the
+    ///   concurrency, or down to one, if the time steps get faster.
     /// @throws std::invalid_argument if nNodes is zero
     void setMinNodesPerThread(std::size_t nNodes);
     /// @brief Get the fewest nodes per thread of the time step (see setMinNodesPerThread)
-    inline std::size_t minNodesPerThread() const noexcept { return m_minNodesPerThread; }
+    inline std::size_t minNodesPerThread() const noexcept {
+      return m_stepThreads.minNodesPerThread;
+    }
+    /// @brief Let the time step choose its number of threads from its own duration
+    /// @param bAdaptive True to enable it (default false)
+    /// @details The time step starts on the threads given by setMinNodesPerThread. Then, now
+    ///   and then, it runs a hundred steps or more on the next count up or down (1, 2, 3, 4,
+    ///   6, 8, 12, 16, ...; at most the concurrency) and keeps that count if those steps were
+    ///   faster than the ones before and after them (see ThreadTuner). The count follows
+    ///   the machine, the network and the traffic of the moment. With a concurrency of one
+    ///   nothing changes. The steps of a trial and the gain it needs are set with
+    ///   setStepThreadTuning; the grain of the tasks is the one of setMinNodeGrain.
+    void setAdaptiveStepThreads(bool bAdaptive);
+    /// @brief Whether the time step chooses its number of threads (see setAdaptiveStepThreads)
+    inline bool adaptiveStepThreads() const noexcept { return m_stepThreads.bAdaptive; }
+    /// @brief Set the parameters of the adaptive threads of the time step
+    /// @param tuning The parameters (see StepThreadTuning and ThreadTuner::Parameters
+    ///   for their meaning and defaults)
+    /// @details Used only with setAdaptiveStepThreads. The number of threads in use is
+    ///   kept, and a new window starts.
+    /// @throws std::invalid_argument if minWindowSteps is zero, if maxWindowSteps is lower
+    ///   than minWindowSteps, if minWindowSeconds is negative or not finite, or if the
+    ///   parameters of the tuner are not valid (see ThreadTuner::setParameters). The
+    ///   parameters are then left as they were
+    void setStepThreadTuning(StepThreadTuning const& tuning);
+    /// @brief Get the parameters of the adaptive threads (see setStepThreadTuning)
+    inline StepThreadTuning const& stepThreadTuning() const noexcept {
+      return m_stepThreads.tuning;
+    }
+    /// @brief Get the number of threads of the time step
+    /// @return The threads the next time step runs on. Set by the first time step: one before
+    inline std::size_t stepThreads() const noexcept { return m_stepThreads.count; }
     /// @brief Set the fewest nodes in a parallel task of the time step
     /// @param grain The fewest nodes (default 128): a lower value splits the street and node
     ///   loops of the time step in more, smaller tasks
     /// @throws std::invalid_argument if grain is zero
     void setMinNodeGrain(std::size_t grain);
     /// @brief Get the fewest nodes in a parallel task of the time step
-    inline std::size_t minNodeGrain() const noexcept { return m_minNodeGrain; }
+    inline std::size_t minNodeGrain() const noexcept {
+      return m_stepThreads.minNodeGrain;
+    }
     /// @brief Set the fewest streets in a parallel task when updating the routing weights
     /// @param grain The fewest streets (default 1024, see Router::setMinStreetGrain); read
     ///   back with router().minStreetGrain()
