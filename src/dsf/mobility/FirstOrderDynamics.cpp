@@ -1,6 +1,8 @@
 #include "FirstOrderDynamics.hpp"
 
 #include <charconv>
+#include <chrono>
+#include <cmath>
 #include <utility>
 
 #include <csv.hpp>
@@ -1073,19 +1075,57 @@ namespace dsf::mobility {
   void FirstOrderDynamics::m_ensureStepArena() {
     auto const nNodes{m_nodePointers.size()};
     auto const concurrency{std::max<std::size_t>(1, this->concurrency())};
-    if (m_stepArena.is_active() && nNodes == m_stepArenaNodes &&
-        concurrency == m_stepArenaConcurrency) {
+    if (m_stepArena.is_active() && nNodes == m_stepThreads.arenaNodes &&
+        concurrency == m_stepThreads.arenaConcurrency) {
       return;
     }
-    m_stepArenaNodes = nNodes;
-    m_stepArenaConcurrency = concurrency;
-    m_stepThreads = std::clamp<std::size_t>(nNodes / m_minNodesPerThread, 1, concurrency);
-    m_stepArena.terminate();
-    m_stepArena.initialize(static_cast<int>(m_stepThreads));
-    spdlog::info("The time step uses {} of {} threads for {} nodes.",
-                 m_stepThreads,
+    m_stepThreads.arenaNodes = nNodes;
+    m_stepThreads.arenaConcurrency = concurrency;
+    auto const nThreads{std::clamp<std::size_t>(
+        nNodes / m_stepThreads.minNodesPerThread, 1, concurrency)};
+    // The adaptive threads start from there, on the ladder of the tuner
+    m_stepThreads.tuner.reset(concurrency, nThreads);
+    m_stepThreads.windowSteps = 0;
+    m_stepThreads.windowSeconds = 0.;
+    m_resizeStepArena(m_stepThreads.bAdaptive ? m_stepThreads.tuner.threads() : nThreads);
+    spdlog::info("The time step uses {} of {} threads for {} nodes{}.",
+                 m_stepThreads.count,
                  concurrency,
-                 nNodes);
+                 nNodes,
+                 m_stepThreads.bAdaptive && concurrency > 1 ? ", to start with" : "");
+  }
+  void FirstOrderDynamics::m_resizeStepArena(std::size_t const nThreads) {
+    if (m_stepArena.is_active() && nThreads == m_stepThreads.count) {
+      return;
+    }
+    m_stepThreads.count = nThreads;
+    m_stepArena.terminate();
+    m_stepArena.initialize(static_cast<int>(nThreads));
+  }
+  void FirstOrderDynamics::m_tuneStepThreads(double const stepSeconds) {
+    // The window: see StepThreadTuning
+    auto const& tuning{m_stepThreads.tuning};
+    if (++m_stepThreads.windowSteps <= tuning.warmupSteps) {
+      return;
+    }
+    m_stepThreads.windowSeconds += stepSeconds;
+    auto const nMeasured{m_stepThreads.windowSteps - tuning.warmupSteps};
+    if (nMeasured < tuning.minWindowSteps ||
+        (nMeasured < tuning.maxWindowSteps &&
+         m_stepThreads.windowSeconds < tuning.minWindowSeconds)) {
+      return;
+    }
+    auto const nThreads{m_stepThreads.tuner.update(m_stepThreads.windowSeconds /
+                                                   static_cast<double>(nMeasured))};
+    m_stepThreads.windowSteps = 0;
+    m_stepThreads.windowSeconds = 0.;
+    if (nThreads != m_stepThreads.count) {
+      spdlog::debug("The time step goes from {} to {} threads at time {}.",
+                    m_stepThreads.count,
+                    nThreads,
+                    this->time_step());
+      m_resizeStepArena(nThreads);
+    }
   }
   void FirstOrderDynamics::m_evolveAgents() {
     if (m_agents.empty()) {
@@ -1251,15 +1291,42 @@ namespace dsf::mobility {
     if (nNodes == 0) {
       throw std::invalid_argument("The fewest nodes per thread must be positive");
     }
-    m_minNodesPerThread = nNodes;
+    m_stepThreads.minNodesPerThread = nNodes;
     // The arena is sized again at the next time step (see m_ensureStepArena)
     m_stepArena.terminate();
+  }
+  void FirstOrderDynamics::setAdaptiveStepThreads(bool const bAdaptive) {
+    m_stepThreads.bAdaptive = bAdaptive;
+    // The arena is sized again at the next time step (see m_ensureStepArena)
+    m_stepArena.terminate();
+  }
+  void FirstOrderDynamics::setStepThreadTuning(StepThreadTuning const& tuning) {
+    if (tuning.minWindowSteps == 0) {
+      throw std::invalid_argument("The fewest time steps of a window must be positive");
+    }
+    if (tuning.maxWindowSteps < tuning.minWindowSteps) {
+      throw std::invalid_argument(std::format(
+          "The most time steps of a window ({}) must be at least the fewest ones ({})",
+          tuning.maxWindowSteps,
+          tuning.minWindowSteps));
+    }
+    if (!(tuning.minWindowSeconds >= 0.) || !std::isfinite(tuning.minWindowSeconds)) {
+      throw std::invalid_argument(
+          std::format("The seconds of a window ({}) must be finite and not negative",
+                      tuning.minWindowSeconds));
+    }
+    // Checks its own parameters, and throws before anything is stored here
+    m_stepThreads.tuner.setParameters(tuning.tuner);
+    m_stepThreads.tuning = tuning;
+    // The window in progress was measured with the old parameters
+    m_stepThreads.windowSteps = 0;
+    m_stepThreads.windowSeconds = 0.;
   }
   void FirstOrderDynamics::setMinNodeGrain(std::size_t const grain) {
     if (grain == 0) {
       throw std::invalid_argument("The fewest nodes in a task must be positive");
     }
-    m_minNodeGrain = grain;
+    m_stepThreads.minNodeGrain = grain;
   }
   void FirstOrderDynamics::setPassageProbability(double passageProbability) {
     if (passageProbability < 0. || passageProbability > 1.) {
@@ -1957,7 +2024,11 @@ namespace dsf::mobility {
     StepDataResult stepData;
     stepData.timeStep = this->time_step();
     m_ensureStepArena();
-    auto const n_threads{m_stepThreads};
+    auto const n_threads{m_stepThreads.count};
+    bool const bTuneThreads{m_stepThreads.bAdaptive &&
+                            m_stepThreads.arenaConcurrency > 1};
+    auto const stepStart{bTuneThreads ? std::chrono::steady_clock::now()
+                                      : std::chrono::steady_clock::time_point{}};
     // Sums for the average stats, accumulated per thread and merged after the parallel loop
     struct StepStats {
       double speed{0.}, speed2{0.}, travelTime{0.}, density{0.}, density2{0.}, queue{0.};
@@ -1977,7 +2048,7 @@ namespace dsf::mobility {
     auto const numEdges{this->graph().nEdges()};
     spdlog::debug("Init evolving streets at time {}", this->time_step());
     const auto grainSize =
-        std::max<std::size_t>(m_minNodeGrain, numNodes / (n_threads * 8));
+        std::max<std::size_t>(m_stepThreads.minNodeGrain, numNodes / (n_threads * 8));
     m_stepArena.execute([&] {
       tbb::parallel_for(
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
@@ -2149,6 +2220,11 @@ namespace dsf::mobility {
     }
 
     Dynamics<RoadNetwork>::m_evolve();
+    if (bTuneThreads) {
+      m_tuneStepThreads(
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - stepStart)
+              .count());
+    }
     return stepData;
   }
 

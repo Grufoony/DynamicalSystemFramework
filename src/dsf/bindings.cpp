@@ -1280,13 +1280,130 @@ NB_MODULE(dsf_cpp, m) {
 
       The time step runs on one thread every nNodes nodes of the network, at least
       one and at most the concurrency. A lower value puts more threads on a small
-      network. In a JSON config: dynamics.min_nodes_per_thread.
+      network. With the adaptive threads (see setAdaptiveStepThreads) this is the
+      number of threads the time step starts from: it then goes up to the concurrency,
+      or down to one, if the time steps get faster. In a JSON config:
+      dynamics.min_nodes_per_thread.
 
       Args:
         nNodes (int): The fewest nodes per thread (default 1024). Must be positive.
 
       Returns:
         None)doc")
+      .def("setAdaptiveStepThreads",
+           &dsf::mobility::FirstOrderDynamics::setAdaptiveStepThreads,
+           nb::arg("bAdaptive"),
+           R"doc(Let the time step choose its number of threads from its own duration.
+
+      The time step starts on the threads given by setMinNodesPerThread. Then, now
+      and then, it runs a hundred steps or more on the next count up or down (1, 2, 3,
+      4, 6, 8, 12, 16, ...; at most the concurrency) and keeps that count if those
+      steps were faster than the ones before and after them. With a concurrency of
+      one nothing changes. The steps of a trial and the gain it needs are set with
+      setStepThreadTuning. In a JSON config: dynamics.adaptive_step_threads.
+
+      The count comes from measured times and each thread has its own random engine,
+      so a run is not reproducible, also on a small network that would otherwise use
+      one thread. A trial tells apart only counts whose cost differs clearly: among
+      counts of about the same cost the choice keeps moving. Once settled, one window
+      in 17 still runs on a neighbouring count, which costs a few percent.
+
+      Args:
+        bAdaptive (bool): True to enable it (default False).
+
+      Returns:
+        None)doc")
+      .def("adaptiveStepThreads",
+           &dsf::mobility::FirstOrderDynamics::adaptiveStepThreads,
+           R"doc(Whether the time step chooses its number of threads.
+
+      Returns:
+        bool: True if enabled (see setAdaptiveStepThreads).)doc")
+      .def(
+          "setStepThreadTuning",
+          [](dsf::mobility::FirstOrderDynamics& self,
+             std::optional<std::size_t> warmupSteps,
+             std::optional<std::size_t> minWindowSteps,
+             std::optional<std::size_t> maxWindowSteps,
+             std::optional<double> minWindowSeconds,
+             std::optional<double> upMargin,
+             std::optional<double> downMargin,
+             std::optional<double> loadChange,
+             std::optional<std::uint32_t> maxPause) {
+            auto tuning{self.stepThreadTuning()};
+            tuning.warmupSteps = warmupSteps.value_or(tuning.warmupSteps);
+            tuning.minWindowSteps = minWindowSteps.value_or(tuning.minWindowSteps);
+            tuning.maxWindowSteps = maxWindowSteps.value_or(tuning.maxWindowSteps);
+            tuning.minWindowSeconds = minWindowSeconds.value_or(tuning.minWindowSeconds);
+            tuning.tuner.upMargin = upMargin.value_or(tuning.tuner.upMargin);
+            tuning.tuner.downMargin = downMargin.value_or(tuning.tuner.downMargin);
+            tuning.tuner.loadChange = loadChange.value_or(tuning.tuner.loadChange);
+            tuning.tuner.maxPause = maxPause.value_or(tuning.tuner.maxPause);
+            self.setStepThreadTuning(tuning);
+          },
+          nb::arg("warmupSteps") = nb::none(),
+          nb::arg("minWindowSteps") = nb::none(),
+          nb::arg("maxWindowSteps") = nb::none(),
+          nb::arg("minWindowSeconds") = nb::none(),
+          nb::arg("upMargin") = nb::none(),
+          nb::arg("downMargin") = nb::none(),
+          nb::arg("loadChange") = nb::none(),
+          nb::arg("maxPause") = nb::none(),
+          R"doc(Set the parameters of the adaptive threads of the time step.
+
+      Used only with setAdaptiveStepThreads. Only the arguments given change: the
+      others keep their value. A window is the series of time steps run on one number
+      of threads before another one may be tried. In a JSON config: the object
+      dynamics.step_thread_tuning, with the keys warmup_steps, min_window_steps,
+      max_window_steps, min_window_seconds, up_margin, down_margin, load_change and
+      max_pause.
+
+      Args:
+        warmupSteps (int): The time steps left out at the start of a window, while the
+          threads of a new count get going (default 16).
+        minWindowSteps (int): The fewest time steps measured in a window (default 128).
+          Must be positive.
+        maxWindowSteps (int): The most time steps measured in a window (default 512).
+          Must be at least minWindowSteps.
+        minWindowSeconds (float): The seconds a window measures, unless maxWindowSteps
+          come first (default 0.05). Must not be negative.
+        upMargin (float): The relative gain more threads need to be kept (default 0.03).
+          Must be in [0, 1).
+        downMargin (float): The relative gain fewer threads need to be kept (default 0.).
+          Must be in [0, 1).
+        loadChange (float): The relative change of the duration of a time step taken as
+          a change of the traffic, after which other counts are tried sooner (default
+          0.25). Must be positive.
+        maxPause (int): The most windows between two trials of another count (default
+          16). Must be positive.
+
+      Returns:
+        None)doc")
+      .def(
+          "stepThreadTuning",
+          [](dsf::mobility::FirstOrderDynamics const& self) {
+            auto const& tuning{self.stepThreadTuning()};
+            nb::dict result;
+            result["warmupSteps"] = tuning.warmupSteps;
+            result["minWindowSteps"] = tuning.minWindowSteps;
+            result["maxWindowSteps"] = tuning.maxWindowSteps;
+            result["minWindowSeconds"] = tuning.minWindowSeconds;
+            result["upMargin"] = tuning.tuner.upMargin;
+            result["downMargin"] = tuning.tuner.downMargin;
+            result["loadChange"] = tuning.tuner.loadChange;
+            result["maxPause"] = tuning.tuner.maxPause;
+            return result;
+          },
+          R"doc(Get the parameters of the adaptive threads of the time step.
+
+      Returns:
+        dict: The parameters, by the name of the arguments of setStepThreadTuning.)doc")
+      .def("stepThreads",
+           &dsf::mobility::FirstOrderDynamics::stepThreads,
+           R"doc(Get the number of threads of the time step.
+
+      Returns:
+        int: The threads the next time step runs on. Set by the first time step: one before.)doc")
       .def("setMinNodeGrain",
            &dsf::mobility::FirstOrderDynamics::setMinNodeGrain,
            nb::arg("grain"),

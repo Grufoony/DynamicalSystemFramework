@@ -206,6 +206,67 @@ TEST_CASE("FirstOrderDynamics") {
           CHECK_EQ(dynamics.router().minStreetGrain(), 1024UL);
         }
       }
+      THEN("The adaptive threads have their default parameters") {
+        auto const& tuning{dynamics.stepThreadTuning()};
+        CHECK_EQ(tuning.warmupSteps, 16UL);
+        CHECK_EQ(tuning.minWindowSteps, 128UL);
+        CHECK_EQ(tuning.maxWindowSteps, 512UL);
+        CHECK_EQ(tuning.minWindowSeconds, 0.05);
+        CHECK_EQ(tuning.tuner.upMargin, 0.03);
+        CHECK_EQ(tuning.tuner.downMargin, 0.);
+        CHECK_EQ(tuning.tuner.loadChange, 0.25);
+        CHECK_EQ(tuning.tuner.maxPause, 16U);
+      }
+      WHEN("We set the parameters of the adaptive threads") {
+        dynamics.setStepThreadTuning(
+            {.warmupSteps = 4,
+             .minWindowSteps = 32,
+             .maxWindowSteps = 64,
+             .minWindowSeconds = 0.01,
+             .tuner = {
+                 .upMargin = 0.1, .downMargin = 0.02, .loadChange = 0.5, .maxPause = 8}});
+        THEN("They are stored") {
+          auto const& tuning{dynamics.stepThreadTuning()};
+          CHECK_EQ(tuning.warmupSteps, 4UL);
+          CHECK_EQ(tuning.minWindowSteps, 32UL);
+          CHECK_EQ(tuning.maxWindowSteps, 64UL);
+          CHECK_EQ(tuning.minWindowSeconds, 0.01);
+          CHECK_EQ(tuning.tuner.upMargin, 0.1);
+          CHECK_EQ(tuning.tuner.downMargin, 0.02);
+          CHECK_EQ(tuning.tuner.loadChange, 0.5);
+          CHECK_EQ(tuning.tuner.maxPause, 8U);
+        }
+        THEN("Invalid ones throw, and the stored ones are kept") {
+          auto const stored{dynamics.stepThreadTuning()};
+          auto invalid{stored};
+          invalid.minWindowSteps = 0;
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          invalid = stored;
+          invalid.maxWindowSteps = stored.minWindowSteps - 1;
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          invalid = stored;
+          invalid.minWindowSeconds = -1.;
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          invalid = stored;
+          invalid.minWindowSeconds = std::numeric_limits<double>::infinity();
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          // The window is valid, the tuner is not: nothing of the two is stored
+          invalid = stored;
+          invalid.warmupSteps = 1;
+          invalid.tuner.upMargin = 1.;
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          invalid = stored;
+          invalid.tuner.maxPause = 0;
+          CHECK_THROWS_AS(dynamics.setStepThreadTuning(invalid), std::invalid_argument);
+          auto const& tuning{dynamics.stepThreadTuning()};
+          CHECK_EQ(tuning.warmupSteps, 4UL);
+          CHECK_EQ(tuning.minWindowSteps, 32UL);
+          CHECK_EQ(tuning.maxWindowSteps, 64UL);
+          CHECK_EQ(tuning.minWindowSeconds, 0.01);
+          CHECK_EQ(tuning.tuner.upMargin, 0.1);
+          CHECK_EQ(tuning.tuner.maxPause, 8U);
+        }
+      }
       WHEN("The thresholds let the time step of a small network use two threads") {
         dynamics.setConcurrency(2);
         // First with the default thresholds, i.e. on one thread: the arena is then resized
@@ -238,6 +299,60 @@ TEST_CASE("FirstOrderDynamics") {
           }
           // Make sure there were agents on the streets
           CHECK_GT(maxDensity, 0.);
+        }
+      }
+      WHEN("The time step chooses its threads") {
+        CHECK_FALSE(dynamics.adaptiveStepThreads());
+        dynamics.setConcurrency(4);
+        dynamics.setMinNodesPerThread(1);
+        dynamics.setMinNodeGrain(1);
+        dynamics.setMinStreetGrain(1);
+        dynamics.setAdaptiveStepThreads(true);
+        dynamics.addAgents(200, AgentInsertionMethod::RANDOM);
+        THEN("It starts from the thresholds and stays within the concurrency") {
+          CHECK(dynamics.adaptiveStepThreads());
+          // The concurrency is at most the one of the machine
+          auto const concurrency{dynamics.concurrency()};
+          dynamics.evolve();
+          CHECK_EQ(dynamics.stepThreads(), concurrency);
+          // Enough time steps for the tuner to try other counts, whatever it then decides
+          std::set<std::size_t> counts;
+          for (auto i{0}; i < 3000; ++i) {
+            dynamics.evolve();
+            counts.insert(dynamics.stepThreads());
+          }
+          CHECK_GE(*counts.begin(), 1UL);
+          CHECK_LE(*counts.rbegin(), concurrency);
+          if (concurrency > 1) {
+            CHECK_GT(counts.size(), 1UL);
+          }
+        }
+        THEN("With a window of one time step it tries another count at once") {
+          dynamics.setStepThreadTuning({.warmupSteps = 0,
+                                        .minWindowSteps = 1,
+                                        .maxWindowSteps = 1,
+                                        .minWindowSeconds = 0.});
+          auto const concurrency{dynamics.concurrency()};
+          // The first time step is the window at the starting count; the second the trial
+          dynamics.evolve();
+          if (concurrency > 1) {
+            CHECK_LT(dynamics.stepThreads(), concurrency);
+          }
+          std::set<std::size_t> counts;
+          for (auto i{0}; i < 50; ++i) {
+            dynamics.evolve();
+            counts.insert(dynamics.stepThreads());
+          }
+          CHECK_GE(*counts.begin(), 1UL);
+          CHECK_LE(*counts.rbegin(), concurrency);
+        }
+        THEN("Disabling it brings back the threads of the thresholds") {
+          dynamics.setAdaptiveStepThreads(false);
+          CHECK_FALSE(dynamics.adaptiveStepThreads());
+          for (auto i{0}; i < 1200; ++i) {
+            dynamics.evolve();
+            CHECK_EQ(dynamics.stepThreads(), dynamics.concurrency());
+          }
         }
       }
     }
@@ -2905,12 +3020,15 @@ TEST_CASE("FirstOrderDynamics") {
     // With a single thread, the per-thread engine is seeded from the dynamics' seed only, so
     // the same seed gives the same simulation, also when it is set after construction
     auto const run = [](unsigned int const constructorSeed,
-                        std::optional<unsigned int> const newSeed) {
+                        std::optional<unsigned int> const newSeed,
+                        bool const bAdaptiveStepThreads = false,
+                        int const nSteps = 300) {
       auto network = RoadNetwork{};
       network.importEdges((DATA_FOLDER / "manhattan_edges.csv").string());
       network.importNodeProperties((DATA_FOLDER / "manhattan_nodes.csv").string());
       FirstOrderDynamics dynamics{std::move(network), constructorSeed};
       dynamics.setConcurrency(1);
+      dynamics.setAdaptiveStepThreads(bAdaptiveStepThreads);
       if (newSeed.has_value()) {
         dynamics.setSeed(*newSeed);
       }
@@ -2922,8 +3040,9 @@ TEST_CASE("FirstOrderDynamics") {
             {1.0, {{graph.node(14).ingoingEdges().front()->id(), 1.0}}}}});
       dynamics.addAgents(200, AgentInsertionMethod::RANDOM);
       dynamics.addAgents(50, AgentInsertionMethod::CONDITIONAL_RANDOM_ODS);
-      for (auto i{0}; i < 300; ++i) {
+      for (auto i{0}; i < nSteps; ++i) {
         dynamics.evolve();
+        CHECK_EQ(dynamics.stepThreads(), 1UL);
       }
       std::vector<std::pair<Id, std::size_t>> streetAgents;
       for (auto const& [streetId, pStreet] : dynamics.graph().edges()) {
@@ -2941,6 +3060,12 @@ TEST_CASE("FirstOrderDynamics") {
     CHECK_EQ(firstStreets, secondStreets);
     CHECK_EQ(firstStats, reseededStats);
     CHECK_EQ(firstStreets, reseededStreets);
+    // On one thread there is nothing to choose: the adaptive threads change nothing, also
+    // past the first window of the tuner
+    auto const [longStats, longStreets] = run(69, std::nullopt, false, 1200);
+    auto const [adaptiveStats, adaptiveStreets] = run(69, std::nullopt, true, 1200);
+    CHECK_EQ(longStats, adaptiveStats);
+    CHECK_EQ(longStreets, adaptiveStreets);
   }
 }
 
