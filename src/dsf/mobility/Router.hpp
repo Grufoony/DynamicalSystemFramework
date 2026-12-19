@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -120,6 +121,15 @@ namespace dsf::mobility {
     /// @brief Take a snapshot of the current street weights (see setEdgeWeight)
     /// @details The streets are evaluated in parallel: no street may change meanwhile.
     void updateCurrentWeights();
+    /// @brief Update the snapshot of the current weights for some streets only
+    /// @param streetIds The ids of the streets whose state has changed since the last snapshot;
+    ///   a street may be listed more than once
+    /// @details The other streets keep their weight, so the snapshot equals a full one as long
+    ///   as every street which has changed is listed. The streets are evaluated in parallel:
+    ///   no street may change meanwhile. With a custom attribute as weight, which may change
+    ///   on any street, all the streets are evaluated.
+    /// @throws std::out_of_range if a street is not in the routing graph
+    void updateCurrentWeights(std::span<Id const> streetIds);
 
     /// @brief Plan a route from a street to the end of a street
     /// @param fromStreetId The street the route starts with: its own cost is not counted
@@ -222,16 +232,24 @@ namespace dsf::mobility {
     std::vector<std::uint32_t> m_turnOffsets, m_turns;
     std::vector<std::uint32_t> m_nodeOutOffsets, m_nodeOut;
     WeightSet m_freeFlow, m_current;
+    // Lowest current cost per unit of straight-line distance, before the heuristic margin
+    double m_currentMinRatio{std::numeric_limits<double>::infinity()};
+    // Streets of a partial snapshot, each once: those whose stamp equals the generation
+    std::vector<std::uint32_t> m_refreshIndices, m_refreshStamps;
+    std::uint32_t m_refreshGeneration{0};
     EdgeWeight m_edgeWeight{edgeWeightFunction("traveltime")};
     RouteAlgorithm m_algorithm{RouteAlgorithm::ASTAR};
     double m_distanceCost{0.};
     double m_sigma{0.};
     std::size_t m_minStreetGrain{1024};
     bool m_bHeuristic{false};
+    // Whether the weight is a custom attribute of the streets
+    bool m_bAttributeWeight{false};
     mutable tbb::enumerable_thread_specific<SearchBuffers> m_buffers;
 
     void m_buildHeuristic(RoadNetwork const& network, std::span<Id const> nodeIds);
     double m_heuristicFactor(std::span<double const> weights) const;
+    void m_setCurrentMinRatio(double minRatio);
     std::uint32_t m_streetIndex(Id streetId) const;
     std::uint32_t m_nodeIndex(Id nodeId) const;
     WeightSet const& m_weightSet(RouteWeights weights) const noexcept;
