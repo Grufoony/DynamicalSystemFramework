@@ -965,7 +965,8 @@ namespace dsf::mobility {
     }
   }
 
-  void FirstOrderDynamics::m_evolveNode(RoadJunction* pNode) {
+  void FirstOrderDynamics::m_evolveNode(RoadJunction* pNode,
+                                        std::vector<Id>* pChangedStreets) {
     bool bIdle{true};
     if (pNode->isIntersection()) {
       bIdle = static_cast<Intersection const&>(*pNode).nAgents() == 0;
@@ -1021,6 +1022,9 @@ namespace dsf::mobility {
               nextStreet->id(),
               pAgent->freeTime());
           nextStreet->addAgent(std::move(pAgent), this->time_step());
+          if (pChangedStreets != nullptr) {
+            pChangedStreets->push_back(nextStreet->id());
+          }
           it = intersection.agents().erase(it);
           bReleased = true;
           break;
@@ -1060,6 +1064,9 @@ namespace dsf::mobility {
               pAgent->freeTime(),
               *pAgent);
           nextStreet->addAgent(std::move(pAgent), this->time_step());
+          if (pChangedStreets != nullptr) {
+            pChangedStreets->push_back(nextStreet->id());
+          }
           bReleased = true;
         }
       }
@@ -1975,6 +1982,8 @@ namespace dsf::mobility {
         m_dataUpdatePeriod.has_value() && this->time_step() % *m_dataUpdatePeriod == 0;
     auto const numNodes{m_nodePointers.size()};
     auto const numEdges{this->graph().nEdges()};
+    // The streets which hold or receive agents are listed, to refresh their weights only
+    bool const bTrackWeights{m_bIntelligentAgents};
     spdlog::debug("Init evolving streets at time {}", this->time_step());
     const auto grainSize =
         std::max<std::size_t>(m_minNodeGrain, numNodes / (n_threads * 8));
@@ -1985,9 +1994,13 @@ namespace dsf::mobility {
             auto& stats = localStats.local();
             // Looked up once per task: draws then cost as much as with a plain engine
             auto& rng = this->m_threadGenerators.local();
+            auto* pChangedStreets = bTrackWeights ? &m_changedStreets.local() : nullptr;
             for (std::size_t i = range.begin(); i != range.end(); ++i) {
               auto* pNode = m_nodePointers[i];
               for (auto* pStreet : pNode->ingoingEdges()) {
+                if (pChangedStreets != nullptr && pStreet->nAgents() > 0) {
+                  pChangedStreets->push_back(pStreet->id());
+                }
                 if (bUpdateData && pNode->isTrafficLight()) {
                   auto const inEdgeId{pStreet->id()};
                   if (!m_queuesAtTrafficLights.contains(inEdgeId)) {
@@ -2078,9 +2091,10 @@ namespace dsf::mobility {
       tbb::parallel_for(
           tbb::blocked_range<std::size_t>(0, numNodes, grainSize),
           [&](const tbb::blocked_range<std::size_t>& range) {
+            auto* pChangedStreets = bTrackWeights ? &m_changedStreets.local() : nullptr;
             for (std::size_t i = range.begin(); i != range.end(); ++i) {
               auto* pNode = m_nodePointers[i];
-              m_evolveNode(pNode);
+              m_evolveNode(pNode, pChangedStreets);
               if (pNode->isTrafficLight()) {
                 auto& tl = dynamic_cast<TrafficLight&>(*pNode);
                 ++tl;
@@ -2089,9 +2103,24 @@ namespace dsf::mobility {
           },
           tbb::auto_partitioner{});
     });
-    if (m_bIntelligentAgents) {
+    if (bTrackWeights) {
       // The traffic the intelligent agents plan on: no street changes until the next step
-      m_stepArena.execute([this] { m_router.updateCurrentWeights(); });
+      std::vector<Id> changedStreets;
+      for (auto& streets : m_changedStreets) {
+        changedStreets.insert(changedStreets.end(), streets.begin(), streets.end());
+        streets.clear();
+      }
+      if (m_bWeightsTracked) {
+        // A street which held agents in the previous time step may have emptied since
+        m_previousChangedStreets.insert(
+            m_previousChangedStreets.end(), changedStreets.begin(), changedStreets.end());
+        m_stepArena.execute(
+            [this] { m_router.updateCurrentWeights(m_previousChangedStreets); });
+      } else {
+        m_stepArena.execute([this] { m_router.updateCurrentWeights(); });
+        m_bWeightsTracked = true;
+      }
+      m_previousChangedStreets = std::move(changedStreets);
     }
     spdlog::debug("Init evolving agents at time {}", this->time_step());
     this->m_evolveAgents();
