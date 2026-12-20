@@ -109,6 +109,8 @@ namespace dsf::mobility {
       throw std::invalid_argument(
           std::format("The distance cost ({}) must not be negative", distanceCost));
     }
+    m_bAttributeWeight =
+        name != "traveltime" && name != "datt" && name != "length" && name != "uniform";
     if (name == "datt") {
       // The distance cost is added to each street in the search, free-flow routes included
       m_edgeWeight = edgeWeightFunction("traveltime");
@@ -322,7 +324,7 @@ namespace dsf::mobility {
       return;
     }
     // Take the snapshot and calibrate the heuristic in the same pass
-    auto const factor{tbb::parallel_reduce(
+    m_setCurrentMinRatio(tbb::parallel_reduce(
         tbb::blocked_range<std::size_t>(0, nStreets, m_minStreetGrain),
         std::numeric_limits<double>::infinity(),
         [&](tbb::blocked_range<std::size_t> const& range, double minFactor) {
@@ -335,9 +337,83 @@ namespace dsf::mobility {
           }
           return minFactor;
         },
-        [](double const lhs, double const rhs) { return std::min(lhs, rhs); })};
-    m_current.heuristicFactor =
-        (std::isfinite(factor) && factor > 0.) ? factor * (1. - HEURISTIC_MARGIN) : 0.;
+        [](double const lhs, double const rhs) { return std::min(lhs, rhs); }));
+  }
+  void Router::updateCurrentWeights(std::span<Id const> const streetIds) {
+    if (m_bAttributeWeight) {
+      updateCurrentWeights();
+      return;
+    }
+    if (m_refreshStamps.size() != m_streetIds.size()) {
+      m_refreshStamps.assign(m_streetIds.size(), 0);
+      m_refreshGeneration = 0;
+    }
+    if (++m_refreshGeneration == 0) {
+      std::ranges::fill(m_refreshStamps, 0);
+      m_refreshGeneration = 1;
+    }
+    m_refreshIndices.clear();
+    for (auto const streetId : streetIds) {
+      auto const index{m_streetIndex(streetId)};
+      if (m_refreshStamps[index] != m_refreshGeneration) {
+        m_refreshStamps[index] = m_refreshGeneration;
+        m_refreshIndices.push_back(index);
+      }
+    }
+    struct Refresh {
+      double minRatio{std::numeric_limits<double>::infinity()};
+      // Whether a street which had the lowest ratio of all now has a higher one
+      bool bLostMin{false};
+    };
+    auto const refresh{tbb::parallel_reduce(
+        tbb::blocked_range<std::size_t>(0, m_refreshIndices.size(), m_minStreetGrain),
+        Refresh{},
+        [&](tbb::blocked_range<std::size_t> const& range, Refresh result) {
+          for (auto k{range.begin()}; k != range.end(); ++k) {
+            auto const i{m_refreshIndices[k]};
+            auto const weight{m_edgeWeight(*m_streets[i])};
+            if (m_bHeuristic && m_streetDistances[i] > 0.) {
+              auto const ratio{weight / m_streetDistances[i]};
+              result.bLostMin =
+                  result.bLostMin ||
+                  (ratio > m_currentMinRatio &&
+                   m_current.weights[i] / m_streetDistances[i] == m_currentMinRatio);
+              result.minRatio = std::min(result.minRatio, ratio);
+            }
+            m_current.weights[i] = weight;
+          }
+          return result;
+        },
+        [](Refresh const& lhs, Refresh const& rhs) {
+          return Refresh{std::min(lhs.minRatio, rhs.minRatio),
+                         lhs.bLostMin || rhs.bLostMin};
+        })};
+    if (!m_bHeuristic) {
+      return;
+    }
+    if (!refresh.bLostMin) {
+      m_setCurrentMinRatio(std::min(m_currentMinRatio, refresh.minRatio));
+      return;
+    }
+    // The lowest ratio is to be found again, among the weights of all the streets
+    m_setCurrentMinRatio(tbb::parallel_reduce(
+        tbb::blocked_range<std::size_t>(0, m_streetIds.size(), m_minStreetGrain),
+        std::numeric_limits<double>::infinity(),
+        [&](tbb::blocked_range<std::size_t> const& range, double minRatio) {
+          for (auto i{range.begin()}; i != range.end(); ++i) {
+            if (m_streetDistances[i] > 0.) {
+              minRatio = std::min(minRatio, m_current.weights[i] / m_streetDistances[i]);
+            }
+          }
+          return minRatio;
+        },
+        [](double const lhs, double const rhs) { return std::min(lhs, rhs); }));
+  }
+  void Router::m_setCurrentMinRatio(double const minRatio) {
+    m_currentMinRatio = minRatio;
+    m_current.heuristicFactor = (std::isfinite(minRatio) && minRatio > 0.)
+                                    ? minRatio * (1. - HEURISTIC_MARGIN)
+                                    : 0.;
   }
 
   std::uint32_t Router::m_streetIndex(Id const streetId) const {

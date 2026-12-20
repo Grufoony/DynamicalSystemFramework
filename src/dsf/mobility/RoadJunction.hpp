@@ -4,15 +4,25 @@
 #include "../utility/FlowAccumulator.hpp"
 #include "Street.hpp"
 
+#include <atomic>
+#include <cstdint>
 #include <format>
 #include <ranges>
 #include <span>
+
+#include <tbb/concurrent_vector.h>
 
 namespace dsf::mobility {
   class RoadJunction : public Node {
     std::size_t m_capacity;
     double m_transportCapacity;
     FlowAccumulator m_flowAccumulator;  // Exit gate
+    // A dynamics may step only the junctions which are awake, i.e. which may hold agents, in
+    // themselves or on their ingoing streets: a junction it put to sleep tells it when it
+    // wakes up (see reportWakeUps)
+    tbb::concurrent_vector<std::uint32_t>* m_pWokenJunctions{nullptr};
+    std::uint32_t m_wakeUpIndex{0};
+    std::atomic<bool> m_bAwake{true};
 
     // A RoadNetwork only links streets to road junctions, so the cast is safe
     template <typename TStreet>
@@ -43,6 +53,31 @@ namespace dsf::mobility {
     /// @param capacity The junction's transport capacity, i.e. the number of agents per time
     ///   step it can release, enforced by its exit gate (see flowAccumulator())
     void setTransportCapacity(double capacity);
+    /// @brief Set where the junction reports that it woke up (see wake())
+    /// @param pWokenJunctions The list the junction appends its index to when it wakes up,
+    ///   which must outlive it, or nullptr to report nothing (the default)
+    /// @param index The index of the junction in that list
+    /// @details Copies of the junction do not report.
+    inline void reportWakeUps(tbb::concurrent_vector<std::uint32_t>* pWokenJunctions,
+                              std::uint32_t const index = 0) noexcept {
+      m_pWokenJunctions = pWokenJunctions;
+      m_wakeUpIndex = index;
+    }
+    /// @brief Wake the junction up, as it now holds an agent, in itself or on an ingoing
+    ///   street: called by Street::addAgent, Street::setQueue and by the junctions which
+    ///   host agents
+    /// @details Thread-safe. A junction which was asleep reports it (see reportWakeUps).
+    inline void wake() {
+      if (!m_bAwake.load(std::memory_order_relaxed) && !m_bAwake.exchange(true) &&
+          m_pWokenJunctions != nullptr) {
+        m_pWokenJunctions->push_back(m_wakeUpIndex);
+      }
+    }
+    /// @brief Put the junction to sleep: it holds no agent, in itself or on its ingoing
+    ///   streets, until it is woken up (see wake())
+    inline void sleep() noexcept { m_bAwake = false; }
+    /// @brief Check whether the junction is awake (the default)
+    inline bool isAwake() const noexcept { return m_bAwake; }
 
     /// @brief Get the junction's capacity
     /// @return std::size_t The junction's capacity

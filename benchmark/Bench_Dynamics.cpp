@@ -118,6 +118,21 @@ static void BM_FirstOrderDynamics_Evolve_ODs_Dijkstra(benchmark::State& state) {
   setAgentCounters(state, scenario);
 }
 
+// Same as Evolve_ODs, with agents which plan on the traffic of their departure: the
+// street weights are refreshed at every step
+static void BM_FirstOrderDynamics_Evolve_ODs_Intelligent(benchmark::State& state) {
+  static ScenarioCache cache;
+  auto& scenario = cachedScenario(cache, state.range(0), [&state] {
+    auto scenario{makeODScenario(static_cast<std::size_t>(state.range(0)))};
+    scenario.pDynamics->setIntelligentAgentsFraction(1.);
+    return scenario;
+  });
+  for (auto _ : state) {
+    scenario.step();
+  }
+  setAgentCounters(state, scenario);
+}
+
 static void BM_FirstOrderDynamics_Evolve_Random(benchmark::State& state) {
   static ScenarioCache cache;
   auto& scenario = cachedScenario(cache, state.range(0), [&state] {
@@ -208,6 +223,11 @@ BENCHMARK(BM_FirstOrderDynamics_Evolve_ODs_Dijkstra)
     ->ArgName("agents")
     ->Arg(1000)
     ->Arg(5000)
+    ->Arg(10000)
+    ->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_FirstOrderDynamics_Evolve_ODs_Intelligent)
+    ->ArgName("agents")
+    ->Arg(1000)
     ->Arg(10000)
     ->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_FirstOrderDynamics_Evolve_Random)
