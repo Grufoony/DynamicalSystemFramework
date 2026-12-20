@@ -134,6 +134,12 @@ namespace dsf::mobility {
   /// @brief The FirstOrderDynamics class represents the dynamics of the network.
   class FirstOrderDynamics : public Dynamics<RoadNetwork> {
     std::vector<RoadJunction*> m_nodePointers;
+    // The junctions the time step moves agents through: the awake ones (see
+    // RoadJunction::wake), as indices in m_nodePointers in ascending order, and those which
+    // woke up since
+    std::vector<std::uint32_t> m_awakeNodes;
+    tbb::concurrent_vector<std::uint32_t> m_wokenNodes;
+    std::vector<TrafficLight*> m_trafficLights;
     std::vector<std::unique_ptr<Agent>> m_agents;
     // The destination streets of the origins, destinations and OD pairs
     std::unordered_set<Id> m_destinationStreets;
