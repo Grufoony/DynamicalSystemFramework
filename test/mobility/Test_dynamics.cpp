@@ -1728,6 +1728,89 @@ TEST_CASE("FirstOrderDynamics") {
         }
       }
     }
+    GIVEN("Intelligent agents travelling the Manhattan network") {
+      RoadNetwork graph;
+      graph.importEdges((DATA_FOLDER / "manhattan_edges.csv").string());
+      graph.importNodeProperties((DATA_FOLDER / "manhattan_nodes.csv").string());
+      FirstOrderDynamics dynamics{std::move(graph), 69};
+      std::vector<Id> streetIds;
+      for (auto const& [streetId, pStreet] : dynamics.graph().edges()) {
+        streetIds.push_back(streetId);
+      }
+      std::ranges::sort(streetIds);
+      std::size_t nTrips{0};
+      auto const addTrips = [&](std::size_t const nAgents) {
+        for (std::size_t i{0}; i < nAgents; ++i, ++nTrips) {
+          dynamics.addAgent(streetIds[(53 * nTrips + 11) % streetIds.size()],
+                            streetIds[(37 * nTrips) % streetIds.size()]);
+        }
+      };
+      // The dynamics only refreshes the weights of the streets which held or received
+      // agents: a router built now evaluates them all
+      auto const checkCurrentWeights = [&]() {
+        Router reference;
+        reference.build(dynamics.graph());
+        for (std::size_t k{0}; k < 40; ++k) {
+          auto const fromStreetId{streetIds[(41 * k) % streetIds.size()]};
+          auto const goalStreetId{streetIds[(59 * k + 7) % streetIds.size()]};
+          auto const route{
+              dynamics.router().route(fromStreetId, goalStreetId, RouteWeights::CURRENT)};
+          CHECK_EQ(route,
+                   reference.route(fromStreetId, goalStreetId, RouteWeights::CURRENT));
+          CHECK_EQ(dynamics.router().routeCost(route, RouteWeights::CURRENT),
+                   reference.routeCost(route, RouteWeights::CURRENT));
+        }
+      };
+      WHEN(
+          "They follow free-flow agents, and agents are parked on a street and removed") {
+        // No intelligent agent yet: the weights are not refreshed
+        addTrips(20);
+        for (int i{0}; i < 5; ++i) {
+          dynamics.evolve();
+        }
+        dynamics.setIntelligentAgentsFraction(1.);
+        THEN("The current weights are those of all the streets at every time step") {
+          for (int step{0}; step < 400; ++step) {
+            if (step < 60) {
+              addTrips(5);
+            }
+            // Agents put on a street behind the dynamics' back, which never move, then
+            // taken away the same way, with any other agent travelling it
+            auto& street{dynamics.graph().edge(streetIds[100])};
+            if (step == 20) {
+              for (Id i{0}; i < 100; ++i) {
+                auto pAgent = std::make_unique<Agent>(100000 + i, 0);
+                pAgent->setFreeTime(std::numeric_limits<std::time_t>::max());
+                street.addAgent(std::move(pAgent), 0);
+              }
+            } else if (step == 40) {
+              while (!street.movingAgents().empty()) {
+                street.dequeueMovingAgent();
+              }
+              REQUIRE_EQ(street.nAgents(), 0);
+            }
+            dynamics.evolve();
+            checkCurrentWeights();
+          }
+        }
+      }
+      WHEN("The speed function changes while intelligent agents travel") {
+        dynamics.setIntelligentAgentsFraction(1.);
+        addTrips(20);
+        for (int i{0}; i < 5; ++i) {
+          dynamics.evolve();
+        }
+        // It halves the speed on every street, empty ones included
+        dynamics.setSpeedFunction(dsf::SpeedFunction::CUSTOM, [](Street const& street) {
+          return street.maxSpeed() / 2.;
+        });
+        dynamics.evolve();
+        THEN("The current weights are those of all the streets") {
+          checkCurrentWeights();
+        }
+        dynamics.setSpeedFunction(dsf::SpeedFunction::LINEAR, 0.8);
+      }
+    }
   }
   SUBCASE("Evolve") {
     GIVEN("A dynamics object with one non-random agent that reaches its destination") {
