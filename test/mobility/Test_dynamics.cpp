@@ -1728,6 +1728,89 @@ TEST_CASE("FirstOrderDynamics") {
         }
       }
     }
+    GIVEN("Intelligent agents travelling the Manhattan network") {
+      RoadNetwork graph;
+      graph.importEdges((DATA_FOLDER / "manhattan_edges.csv").string());
+      graph.importNodeProperties((DATA_FOLDER / "manhattan_nodes.csv").string());
+      FirstOrderDynamics dynamics{std::move(graph), 69};
+      std::vector<Id> streetIds;
+      for (auto const& [streetId, pStreet] : dynamics.graph().edges()) {
+        streetIds.push_back(streetId);
+      }
+      std::ranges::sort(streetIds);
+      std::size_t nTrips{0};
+      auto const addTrips = [&](std::size_t const nAgents) {
+        for (std::size_t i{0}; i < nAgents; ++i, ++nTrips) {
+          dynamics.addAgent(streetIds[(53 * nTrips + 11) % streetIds.size()],
+                            streetIds[(37 * nTrips) % streetIds.size()]);
+        }
+      };
+      // The dynamics only refreshes the weights of the streets which held or received
+      // agents: a router built now evaluates them all
+      auto const checkCurrentWeights = [&]() {
+        Router reference;
+        reference.build(dynamics.graph());
+        for (std::size_t k{0}; k < 40; ++k) {
+          auto const fromStreetId{streetIds[(41 * k) % streetIds.size()]};
+          auto const goalStreetId{streetIds[(59 * k + 7) % streetIds.size()]};
+          auto const route{
+              dynamics.router().route(fromStreetId, goalStreetId, RouteWeights::CURRENT)};
+          CHECK_EQ(route,
+                   reference.route(fromStreetId, goalStreetId, RouteWeights::CURRENT));
+          CHECK_EQ(dynamics.router().routeCost(route, RouteWeights::CURRENT),
+                   reference.routeCost(route, RouteWeights::CURRENT));
+        }
+      };
+      WHEN(
+          "They follow free-flow agents, and agents are parked on a street and removed") {
+        // No intelligent agent yet: the weights are not refreshed
+        addTrips(20);
+        for (int i{0}; i < 5; ++i) {
+          dynamics.evolve();
+        }
+        dynamics.setIntelligentAgentsFraction(1.);
+        THEN("The current weights are those of all the streets at every time step") {
+          for (int step{0}; step < 400; ++step) {
+            if (step < 60) {
+              addTrips(5);
+            }
+            // Agents put on a street behind the dynamics' back, which never move, then
+            // taken away the same way, with any other agent travelling it
+            auto& street{dynamics.graph().edge(streetIds[100])};
+            if (step == 20) {
+              for (Id i{0}; i < 100; ++i) {
+                auto pAgent = std::make_unique<Agent>(100000 + i, 0);
+                pAgent->setFreeTime(std::numeric_limits<std::time_t>::max());
+                street.addAgent(std::move(pAgent), 0);
+              }
+            } else if (step == 40) {
+              while (!street.movingAgents().empty()) {
+                street.dequeueMovingAgent();
+              }
+              REQUIRE_EQ(street.nAgents(), 0);
+            }
+            dynamics.evolve();
+            checkCurrentWeights();
+          }
+        }
+      }
+      WHEN("The speed function changes while intelligent agents travel") {
+        dynamics.setIntelligentAgentsFraction(1.);
+        addTrips(20);
+        for (int i{0}; i < 5; ++i) {
+          dynamics.evolve();
+        }
+        // It halves the speed on every street, empty ones included
+        dynamics.setSpeedFunction(dsf::SpeedFunction::CUSTOM, [](Street const& street) {
+          return street.maxSpeed() / 2.;
+        });
+        dynamics.evolve();
+        THEN("The current weights are those of all the streets") {
+          checkCurrentWeights();
+        }
+        dynamics.setSpeedFunction(dsf::SpeedFunction::LINEAR, 0.8);
+      }
+    }
   }
   SUBCASE("Evolve") {
     GIVEN("A dynamics object with one non-random agent that reaches its destination") {
@@ -2897,6 +2980,110 @@ TEST_CASE("FirstOrderDynamics") {
                        dynamics.graph().edge(2).nAgents() +
                        dynamics.graph().edge(3).nAgents(),
                    6);
+        }
+      }
+    }
+  }
+  SUBCASE("Sleeping junctions") {
+    GIVEN("A network with a traffic light and an agent") {
+      RoadNetwork graph2;
+      graph2.addNode<TrafficLight>(1);
+      graph2.addStreet(1, std::make_pair(0, 1), 30., 15.);
+      graph2.addStreet(7, std::make_pair(1, 2), 30., 15.);
+      graph2.addStreet(16, std::make_pair(3, 1), 30., 15.);
+      graph2.addStreet(8, std::make_pair(2, 8), 30., 15.);
+      auto& tl = graph2.node<TrafficLight>(1);
+      {
+        TrafficLightPhase p{2};
+        p.addGreen(1, dsf::Direction::ANY);
+        tl.addPhase(p);
+      }
+      {
+        TrafficLightPhase p{2};
+        p.addGreen(16, dsf::Direction::ANY);
+        tl.addPhase(p);
+      }
+      FirstOrderDynamics dynamics{std::move(graph2), 69};
+      auto const nAwake = [&dynamics]() {
+        return std::ranges::count_if(dynamics.graph().nodes(), [](auto const& pair) {
+          return pair.second->isAwake();
+        });
+      };
+      dynamics.addAgent(8, 1);
+      WHEN("The agent travels") {
+        dynamics.evolve();
+        THEN("Only the junction which holds it is awake") {
+          CHECK_EQ(nAwake(), 1);
+          CHECK(dynamics.graph().node(0).isAwake());
+        }
+      }
+      WHEN("The agent has arrived") {
+        for (int i{0}; i < 30; ++i) {
+          dynamics.evolve();
+        }
+        REQUIRE_EQ(dynamics.agentStats().nArrived, 1);
+        THEN("Every junction sleeps, and the traffic light keeps cycling") {
+          CHECK_EQ(nAwake(), 0);
+          std::vector<bool> bGreen;
+          for (int i{0}; i < 8; ++i) {
+            dynamics.evolve();
+            bGreen.push_back(tl.isGreen(1, dsf::Direction::ANY));
+          }
+          // Two time steps green, two red
+          for (std::size_t i{0}; i + 2 < bGreen.size(); ++i) {
+            CHECK_NE(bGreen[i], bGreen[i + 2]);
+          }
+        }
+        AND_WHEN("Another agent is added") {
+          dynamics.addAgent(8, 1);
+          for (int i{0}; i < 30; ++i) {
+            dynamics.evolve();
+          }
+          THEN("The junctions on its way wake up to move it, then sleep again") {
+            CHECK_EQ(dynamics.agentStats().nArrived, 2);
+            CHECK_EQ(nAwake(), 0);
+          }
+        }
+      }
+    }
+    GIVEN("Two dynamics with the same seed on the Manhattan network") {
+      // Collecting the average stats steps every junction, as every street has data to give
+      auto const run = [](bool const bAllJunctions) {
+        auto network = RoadNetwork{};
+        network.importEdges((DATA_FOLDER / "manhattan_edges.csv").string());
+        network.importNodeProperties((DATA_FOLDER / "manhattan_nodes.csv").string());
+        FirstOrderDynamics dynamics{std::move(network), 69};
+        dynamics.setConcurrency(1);
+        dynamics.setPassageProbability(0.7);
+        auto const& graph = dynamics.graph();
+        dynamics.setConditionalODs(
+            {{graph.node(1).outgoingEdges().front()->id(),
+              {1.0, {{graph.node(14).ingoingEdges().front()->id(), 1.0}}}}});
+        dynamics.addAgents(50, AgentInsertionMethod::RANDOM);
+        dynamics.addAgents(20, AgentInsertionMethod::CONDITIONAL_RANDOM_ODS);
+        std::size_t nSleeping{0};
+        std::vector<std::pair<Id, std::size_t>> streetAgents;
+        for (auto i{0}; i < 600; ++i) {
+          dynamics.evolve(StepDataRequest{bAllJunctions, false, false, false, false});
+          for (auto const& [streetId, pStreet] : dynamics.graph().edges()) {
+            streetAgents.emplace_back(streetId, pStreet->nAgents());
+          }
+          nSleeping += std::ranges::count_if(
+              dynamics.graph().nodes(),
+              [](auto const& pair) { return !pair.second->isAwake(); });
+        }
+        std::ranges::sort(streetAgents);
+        return std::make_tuple(dynamics.agentStats(), streetAgents, nSleeping);
+      };
+      WHEN("One steps every junction and the other only the awake ones") {
+        auto const [allStats, allStreets, nAllSleeping] = run(true);
+        auto const [awakeStats, awakeStreets, nAwakeSleeping] = run(false);
+        THEN("The agents move the same way at every time step") {
+          CHECK(awakeStats.nArrived > 0);
+          CHECK(nAwakeSleeping > 0);
+          CHECK_EQ(allStats, awakeStats);
+          CHECK_EQ(allStreets, awakeStreets);
+          CHECK_EQ(nAllSleeping, nAwakeSleeping);
         }
       }
     }

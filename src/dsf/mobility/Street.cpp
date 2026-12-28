@@ -1,6 +1,8 @@
 
 #include "Street.hpp"
 
+#include "RoadJunction.hpp"
+
 #include <algorithm>
 #include <spdlog/spdlog.h>
 
@@ -77,6 +79,9 @@ namespace dsf::mobility {
     m_nAgents += queue.size();
     m_nAgents -= m_lanes[index].queue.size();
     m_lanes[index].queue = std::move(queue);
+    if (m_nAgents > 0) {
+      this->target()->wake();
+    }
   }
   void Street::changeNLanes(int const nLanes, std::optional<double> const speedFactor) {
     if (this->nExitingAgents() > 0) {
@@ -141,7 +146,10 @@ namespace dsf::mobility {
     spdlog::trace("Adding {} on {}", *pAgent, *this);
     pAgent->setStreetEntryTime(currentTime);
     m_movingAgents.push(std::move(pAgent));
-    ++m_nAgents;
+    if (m_nAgents++ == 0) {
+      // The junction which moves the agents of this street may be asleep
+      this->target()->wake();
+    }
     if (m_counter.has_value() && m_counterPosition == CounterPosition::ENTRY) {
       ++(*m_counter);
     }

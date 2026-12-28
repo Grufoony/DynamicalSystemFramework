@@ -20,6 +20,7 @@ namespace dsf::mobility {
     }
     auto iAngle{static_cast<int16_t>(angle * 100)};
     m_agents.emplace(iAngle, std::move(pAgent));
+    this->wake();
   }
 
   void Intersection::addAgent(std::unique_ptr<Agent> pAgent) {
@@ -36,5 +37,6 @@ namespace dsf::mobility {
       ++lastKey;
     }
     m_agents.emplace(lastKey, std::move(pAgent));
+    this->wake();
   }
 }  // namespace dsf::mobility

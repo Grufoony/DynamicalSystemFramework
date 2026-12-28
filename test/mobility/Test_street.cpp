@@ -8,6 +8,7 @@
 
 #include "dsf/mobility/Agent.hpp"
 #include "dsf/mobility/Intersection.hpp"
+#include "dsf/mobility/Roundabout.hpp"
 #include "dsf/mobility/Street.hpp"
 #include "dsf/utility/Typedef.hpp"
 
@@ -834,6 +835,65 @@ TEST_CASE("Street formatting") {
     std::string formatted = std::format("{}", street);
     CHECK(formatted.find("Street(id: 30") != std::string::npos);
     CHECK(formatted.find("agents: 2") != std::string::npos);
+  }
+
+  SUBCASE("Waking junctions up") {
+    GIVEN("A street between two sleeping junctions which report their wake-ups") {
+      Intersection source{0}, target{1};
+      Street street{1, std::make_pair(&source, &target), 100.};
+      tbb::concurrent_vector<std::uint32_t> wokenJunctions;
+      source.reportWakeUps(&wokenJunctions, 7);
+      target.reportWakeUps(&wokenJunctions, 8);
+      CHECK(target.isAwake());
+      source.sleep();
+      target.sleep();
+      WHEN("Agents enter the street") {
+        street.addAgent(std::make_unique<Agent>(0, 0), 0);
+        street.addAgent(std::make_unique<Agent>(1, 0), 0);
+        THEN("Its target junction wakes up and reports it once") {
+          CHECK(target.isAwake());
+          CHECK_FALSE(source.isAwake());
+          REQUIRE_EQ(wokenJunctions.size(), 1);
+          CHECK_EQ(wokenJunctions[0], 8);
+        }
+        AND_WHEN("The junction sleeps again and a lane of the street gets a queue") {
+          target.sleep();
+          dsf::queue<std::unique_ptr<Agent>> queue;
+          queue.push(std::make_unique<Agent>(2, 0));
+          street.setQueue(std::move(queue), 0);
+          THEN("It wakes up again") {
+            CHECK(target.isAwake());
+            CHECK_EQ(wokenJunctions.size(), 2);
+          }
+        }
+      }
+      WHEN("An agent enters a junction") {
+        source.addAgent(0., std::make_unique<Agent>(0, 0));
+        target.addAgent(std::make_unique<Agent>(1, 0));
+        dsf::mobility::Roundabout roundabout{2};
+        roundabout.reportWakeUps(&wokenJunctions, 9);
+        roundabout.sleep();
+        roundabout.enqueue(std::make_unique<Agent>(2, 0));
+        THEN("The junction wakes up and reports it") {
+          CHECK(source.isAwake());
+          CHECK(target.isAwake());
+          CHECK(roundabout.isAwake());
+          CHECK_EQ(
+              std::vector<std::uint32_t>(wokenJunctions.begin(), wokenJunctions.end()),
+              std::vector<std::uint32_t>{7, 8, 9});
+        }
+      }
+      WHEN("A copy of a junction wakes up") {
+        dsf::mobility::RoadJunction copy{target};
+        copy.sleep();
+        copy.wake();
+        THEN("It is awake but reports nothing") {
+          CHECK(copy.isAwake());
+          CHECK_FALSE(target.isAwake());
+          CHECK(wokenJunctions.empty());
+        }
+      }
+    }
   }
 
   SUBCASE("std::format with lane mapping and forbidden turns") {

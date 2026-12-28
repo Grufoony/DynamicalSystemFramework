@@ -479,6 +479,99 @@ TEST_CASE("Router") {
           CHECK_EQ(router.route(5, 4, RouteWeights::FREE_FLOW),
                    std::vector<Id>{5, 0, 1, 4});
         }
+        THEN(
+            "A partial snapshot evaluates every street, as an attribute may change on "
+            "any") {
+          router.updateCurrentWeights(std::vector<Id>{});
+          CHECK_EQ(router.route(5, 4, RouteWeights::CURRENT),
+                   std::vector<Id>{5, 6, 7, 4});
+        }
+      }
+    }
+    GIVEN("The Manhattan network, with coordinates, routed on the travel time") {
+      RoadNetwork network;
+      network.importEdges((DATA_FOLDER / "manhattan_edges.csv").string());
+      network.importNodeProperties((DATA_FOLDER / "manhattan_nodes.csv").string());
+      Router router;
+      router.build(network);
+      REQUIRE(router.hasHeuristic());
+      std::vector<Id> streetIds;
+      for (auto const& [streetId, pStreet] : network.edges()) {
+        streetIds.push_back(streetId);
+      }
+      std::ranges::sort(streetIds);
+      // Each agent queued at the end of a street adds to its travel time
+      auto const queueAgents = [&network](Id const streetId, Id const nAgents) {
+        auto& street{network.edge(streetId)};
+        for (Id i{0}; i < nAgents; ++i) {
+          street.addAgent(std::make_unique<Agent>(i, 0), 0);
+          street.enqueue(0);
+        }
+      };
+      auto const emptyStreet = [&network](Id const streetId) {
+        auto& street{network.edge(streetId)};
+        while (!street.queue(0).empty()) {
+          street.dequeue(0, 0);
+        }
+      };
+      // A router built now takes a snapshot of every street
+      auto const checkAgainstFullSnapshot = [&]() {
+        Router reference;
+        reference.build(network);
+        for (std::size_t k{0}; k < 100; ++k) {
+          auto const fromStreetId{streetIds[(37 * k) % streetIds.size()]};
+          auto const goalStreetId{streetIds[(53 * k + 11) % streetIds.size()]};
+          auto const route{
+              router.route(fromStreetId, goalStreetId, RouteWeights::CURRENT)};
+          CHECK_EQ(route,
+                   reference.route(fromStreetId, goalStreetId, RouteWeights::CURRENT));
+          CHECK_EQ(router.routeCost(route, RouteWeights::CURRENT),
+                   reference.routeCost(route, RouteWeights::CURRENT));
+        }
+      };
+      auto const fromStreetId{streetIds[37]};
+      auto const goalStreetId{streetIds[64]};
+      auto const freeRoute{
+          router.route(fromStreetId, goalStreetId, RouteWeights::CURRENT)};
+      REQUIRE(freeRoute.size() > 3);
+      auto const busyStreetId{freeRoute[freeRoute.size() / 2]};
+      THEN("A street which is not in the routing graph throws") {
+        CHECK_THROWS_AS(router.updateCurrentWeights(std::vector<Id>{999999}),
+                        std::out_of_range);
+      }
+      WHEN("A street of a route fills and only that street is updated") {
+        queueAgents(busyStreetId, 300);
+        // Listing a street twice is the same as listing it once
+        router.updateCurrentWeights(std::vector<Id>{busyStreetId, busyStreetId});
+        THEN("The routes avoid it, as with a snapshot of every street") {
+          auto const route{
+              router.route(fromStreetId, goalStreetId, RouteWeights::CURRENT)};
+          CHECK(std::ranges::find(route, busyStreetId) == route.end());
+          checkAgainstFullSnapshot();
+        }
+        AND_WHEN("It empties and is updated again") {
+          emptyStreet(busyStreetId);
+          router.updateCurrentWeights(std::vector<Id>{busyStreetId});
+          THEN("The routes take it again") {
+            CHECK_EQ(router.route(fromStreetId, goalStreetId, RouteWeights::CURRENT),
+                     freeRoute);
+            checkAgainstFullSnapshot();
+          }
+        }
+      }
+      WHEN("Every street fills, then one of them empties") {
+        // The lowest cost per unit of distance, which scales the heuristic, rises with
+        // the streets which set it, then falls with the emptied one
+        for (auto const streetId : streetIds) {
+          queueAgents(streetId, 1 + streetId % 7);
+        }
+        router.updateCurrentWeights(streetIds);
+        THEN("The routes are those of a snapshot of every street") {
+          checkAgainstFullSnapshot();
+          emptyStreet(busyStreetId);
+          router.updateCurrentWeights(std::vector<Id>{busyStreetId});
+          checkAgainstFullSnapshot();
+        }
       }
     }
   }

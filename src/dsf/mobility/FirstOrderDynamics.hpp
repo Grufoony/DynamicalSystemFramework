@@ -134,6 +134,12 @@ namespace dsf::mobility {
   /// @brief The FirstOrderDynamics class represents the dynamics of the network.
   class FirstOrderDynamics : public Dynamics<RoadNetwork> {
     std::vector<RoadJunction*> m_nodePointers;
+    // The junctions the time step moves agents through: the awake ones (see
+    // RoadJunction::wake), as indices in m_nodePointers in ascending order, and those which
+    // woke up since
+    std::vector<std::uint32_t> m_awakeNodes;
+    tbb::concurrent_vector<std::uint32_t> m_wokenNodes;
+    std::vector<TrafficLight*> m_trafficLights;
     std::vector<std::unique_ptr<Agent>> m_agents;
     // The destination streets of the origins, destinations and OD pairs
     std::unordered_set<Id> m_destinationStreets;
@@ -163,6 +169,13 @@ namespace dsf::mobility {
     // Whether an intelligent agent has ever been added: the current street weights are then
     // refreshed at each time step
     bool m_bIntelligentAgents = false;
+    // The streets whose weight may have changed in the current time step, i.e. those which
+    // held or received agents, per thread, and those of the previous time step
+    tbb::enumerable_thread_specific<std::vector<Id>> m_changedStreets;
+    std::vector<Id> m_previousChangedStreets;
+    // Whether the current weights followed the streets up to the previous time step: only
+    // the streets which changed since are then refreshed
+    bool m_bWeightsTracked = false;
 
   protected:
     TurnCountsDict m_turnCounts;
@@ -328,7 +341,8 @@ namespace dsf::mobility {
     /// @brief Moves agents from the node to their next street, as many as the node's exit
     ///   gate allows (see RoadJunction::flowAccumulator()).
     /// @param pNode A pointer to the node
-    void m_evolveNode(RoadJunction* pNode);
+    /// @param pChangedStreets Where to list the streets which receive an agent, if not null
+    void m_evolveNode(RoadJunction* pNode, std::vector<Id>* pChangedStreets);
     /// @brief Insert the waiting agents into the network, if possible
     /// @details The agents which can depart, i.e. whose source node and first street are not
     ///   full, are first selected in order. The routes of the non-random ones are then planned
@@ -936,6 +950,8 @@ namespace dsf::mobility {
         }
         break;
     }
+    // The weight of every street may have changed
+    m_bWeightsTracked = false;
   }
 
   inline std::vector<double> FirstOrderDynamics::m_cumulativeWeights(
